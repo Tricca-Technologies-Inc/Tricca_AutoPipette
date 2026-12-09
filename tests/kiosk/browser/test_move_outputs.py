@@ -8,7 +8,6 @@ slider sending once on release, the live state and the empty message.
 from __future__ import annotations
 
 import re
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -36,13 +35,13 @@ def _with_outputs(plane: LiveControlPlane) -> list[list[str]]:
     )
     fake.output_values = {"nitrogen": 0.0, "fan": 0.0}
     written: list[list[str]] = []
-    real_write = plane.service.gcode_manager.write_gcode_file
+    real_output = plane.service.output_gcode
 
-    def spy(gcode: list[GCode], *args: Any, **kwargs: Any) -> Path:
+    def spy(gcode: list[GCode], *args: Any, **kwargs: Any) -> None:
         written.append(list(gcode))
-        return real_write(gcode, *args, **kwargs)
+        real_output(gcode, *args, **kwargs)
 
-    plane.service.gcode_manager.write_gcode_file = spy  # type: ignore[method-assign]
+    plane.service.output_gcode = spy  # type: ignore[method-assign]
     return written
 
 

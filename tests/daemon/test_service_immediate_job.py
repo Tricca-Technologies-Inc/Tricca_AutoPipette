@@ -76,8 +76,13 @@ def _drawers(svc: AutoPipetteService) -> dict[str, float]:
 
 
 def _uploaded(svc: AutoPipetteService) -> str:
-    assert isinstance(svc.client, FakeWebSocketClient)
-    return svc.client.uploaded_files[-1][0]
+    """The pending job's file (content-named, issue #353).
+
+    Returns:
+        Its name.
+    """
+    assert svc._pending_job is not None
+    return svc._pending_job.filename
 
 
 @pytest.mark.parametrize("home", ["all", None])
@@ -106,13 +111,14 @@ def test_a_completed_full_home_clears_the_flag_and_models_plates_out(
     svc: AutoPipetteService, pushes: list[dict[str, Any]], home: str | None
 ) -> None:
     svc.init() if home is None else svc.home(HomeArgs(home))
+    filename = _uploaded(svc)
 
-    _finished(svc, "home_all.gcode", "completed")
+    _finished(svc, filename, "completed")
 
     assert svc._homing_invalidated is False
     assert _drawers(svc) == {"plate1": 0.0}
     assert pushes[-1]["last_job"] == {
-        "filename": "home_all.gcode",
+        "filename": filename,
         "state": "completed",
         "message": "",
     }
@@ -123,13 +129,14 @@ def test_a_failed_full_home_leaves_the_flag_and_reports_klipper(
     svc: AutoPipetteService, pushes: list[dict[str, Any]], ending: str
 ) -> None:
     svc.home(HomeArgs("all"))
+    filename = _uploaded(svc)
 
-    _finished(svc, "home_all.gcode", ending, "Endstop z3 still triggered after retract")
+    _finished(svc, filename, ending, "Endstop z3 still triggered after retract")
 
     assert svc._homing_invalidated is True
     assert _drawers(svc) == {}
     expected = {
-        "filename": "home_all.gcode",
+        "filename": filename,
         "state": ending,
         "message": "Endstop z3 still triggered after retract",
     }
@@ -144,7 +151,7 @@ def test_a_completed_plate_home_models_only_those_plates_out(
     assert "started" in result.message.lower()
     assert _drawers(svc) == {}
 
-    _finished(svc, "home_plate1.gcode", "completed")
+    _finished(svc, _uploaded(svc), "completed")
 
     assert _drawers(svc) == {"plate1": 0.0}
     assert svc._homing_invalidated is True
@@ -173,14 +180,16 @@ def test_back_to_back_jobs_both_settle(
 ) -> None:
     # Too short for a print_stats change to show; history sees each job.
     svc.home(HomeArgs("x"))
-    _finished(svc, "home_x.gcode", "completed")
+    home_x = _uploaded(svc)
+    _finished(svc, home_x, "completed")
     first = pushes[-1]["last_job"]
 
     svc.home(HomeArgs("all"))
-    _finished(svc, "home_all.gcode", "completed")
+    home_all = _uploaded(svc)
+    _finished(svc, home_all, "completed")
 
-    assert first == {"filename": "home_x.gcode", "state": "completed", "message": ""}
-    assert pushes[-1]["last_job"]["filename"] == "home_all.gcode"
+    assert first == {"filename": home_x, "state": "completed", "message": ""}
+    assert pushes[-1]["last_job"]["filename"] == home_all
     assert svc._homing_invalidated is False
 
 
@@ -194,7 +203,7 @@ def test_a_finished_job_with_another_filename_does_not_settle(
     assert svc._homing_invalidated is True
     assert svc.status_dict()["last_job"] is None
 
-    _finished(svc, "home_all.gcode", "completed")  # still pending
+    _finished(svc, _uploaded(svc), "completed")  # still pending
 
     assert svc._homing_invalidated is False
 
@@ -202,7 +211,7 @@ def test_a_finished_job_with_another_filename_does_not_settle(
 def test_other_history_actions_are_ignored(svc: AutoPipetteService) -> None:
     svc.home(HomeArgs("all"))
 
-    _history(svc, "added", "home_all.gcode", "in_progress")
+    _history(svc, "added", _uploaded(svc), "in_progress")
 
     assert svc.status_dict()["last_job"] is None
 
@@ -221,11 +230,12 @@ def test_replacing_a_still_pending_job_warns(
     svc: AutoPipetteService, caplog: pytest.LogCaptureFixture
 ) -> None:
     svc.home(HomeArgs("all"))
+    home_all = _uploaded(svc)
 
     with caplog.at_level(logging.WARNING):
         svc.home(HomeArgs("x"))
 
-    assert "home_all.gcode" in caplog.text
+    assert home_all in caplog.text
     assert "still pending" in caplog.text
 
 
@@ -238,7 +248,7 @@ def test_the_next_job_clears_the_last_outcome(
 ) -> None:
     # So a repeat of the same failure (same file, same message) still shows.
     svc.home(HomeArgs("all"))
-    _finished(svc, "home_all.gcode", "cancelled", "Endstop z3 still triggered")
+    _finished(svc, _uploaded(svc), "cancelled", "Endstop z3 still triggered")
 
     svc.home(HomeArgs("all"))
 
@@ -346,7 +356,7 @@ def test_a_job_that_finished_while_disconnected_settles_on_reconnect(
     client.queue_response({
         "result": {
             "count": 9,
-            "jobs": [{"filename": "home_all.gcode", "status": "completed"}],
+            "jobs": [{"filename": _uploaded(svc), "status": "completed"}],
         }
     })
 
@@ -354,7 +364,7 @@ def test_a_job_that_finished_while_disconnected_settles_on_reconnect(
     assert svc._loop is not None
     svc._loop.run_until_complete(asyncio.sleep(0.01))
 
-    assert client.sent_requests[-1]["method"] == "server.history.list"
+    assert "server.history.list" in [r["method"] for r in client.sent_requests]
     assert svc._homing_invalidated is False
     assert pushes[-1]["last_job"]["state"] == "completed"
 
@@ -368,7 +378,7 @@ def test_a_job_still_running_at_reconnect_stays_pending(
     client.queue_response({
         "result": {
             "count": 9,
-            "jobs": [{"filename": "home_all.gcode", "status": "in_progress"}],
+            "jobs": [{"filename": _uploaded(svc), "status": "in_progress"}],
         }
     })
 

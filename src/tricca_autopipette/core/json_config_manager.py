@@ -332,6 +332,11 @@ class JsonConfigManager:
             network=user_data.get("network", {"hostname": "localhost", "port": "7125"}),
             trigger_pins=user_data.get("trigger_pins", {}),
             deck_grid=user_data.get("deck_grid"),
+            **{
+                key: user_data[key]
+                for key in ("immediate_job_cache_files",)
+                if key in user_data
+            },
         )
 
     def _load_system_data(self, filename: str) -> dict[str, Any]:
