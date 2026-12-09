@@ -95,3 +95,34 @@ def test_a_klipper_not_yet_heard_from_shows_waiting(
 
     expect(page.locator("#statusPillLabel")).to_have_text("Waiting for Klipper")
     expect(page.locator("#statusPill")).to_have_class(re.compile(r"\berror\b"))
+
+
+LONG_MESSAGE = (
+    "Endstop z3 still triggered after retract; check the Z endstop wiring "
+    "and the switch, then home all axes again before running a protocol"
+)
+
+
+def test_a_long_message_keeps_home_clear_of_stop_and_stays_readable(
+    page: Page,
+    live_kiosk_server: LiveKioskServer,
+    live_control_plane: LiveControlPlane,
+) -> None:
+    # A long reason used to widen the header and push Home under STOP (#355).
+    page.set_viewport_size({"width": 800, "height": 480})
+    page.goto(live_kiosk_server.url)
+    _push_last_job(live_control_plane, "cancelled", LONG_MESSAGE)
+    expect(page.locator("#statusPill")).to_have_class(re.compile(r"\berror\b"))
+
+    home = page.locator("#homeBtn").bounding_box()
+    stop = page.locator("#stopBtn").bounding_box()
+    assert home is not None and stop is not None
+    assert home["x"] + home["width"] <= stop["x"]
+    assert page.evaluate(
+        "() => { const h = document.querySelector('header');"
+        " return h.scrollWidth <= h.clientWidth; }"
+    )
+
+    # The pill truncates; a tap on it shows the whole reason.
+    page.click("#statusPill")
+    expect(page.locator("#noticeLine")).to_contain_text(LONG_MESSAGE)

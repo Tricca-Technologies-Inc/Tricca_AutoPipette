@@ -283,7 +283,8 @@ header {
   white-space: nowrap;
 }
 
-.status-pill { color: var(--muted); max-width: 34vw; }
+/* Shrinks rather than widening the header past STOP (#355). */
+.status-pill { color: var(--muted); max-width: 34vw; flex-shrink: 1; min-width: 0; text-align: left; }
 /* A failed job's reason wraps to two lines rather than hiding in a
    tooltip (#290). */
 #statusPillLabel {
