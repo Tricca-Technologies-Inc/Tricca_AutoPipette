@@ -90,7 +90,7 @@ def test_commands_work_outside_a_run(
 
     service.init()
 
-    assert len(client.uploaded_files) == 1
+    assert [name for name, _ in client.uploaded_files] == ["home_all.gcode"]
 
 
 def test_protocol_lines_are_not_refused(

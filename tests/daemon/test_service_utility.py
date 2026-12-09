@@ -9,6 +9,7 @@ domain computation/lookup rather than rendering a `rich.table.Table`.
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -42,10 +43,10 @@ class TestWait:
 
 
 def _wire_trigger_pins(service: AutoPipetteService) -> list[list[str]]:
-    """Configure two trigger channels and capture every immediate job's G-code.
+    """Configure two trigger channels and capture every G-code file written.
 
     Returns:
-        A list that each ``output_gcode`` call's G-code is appended to.
+        A list that each ``write_gcode_file`` call's G-code is appended to.
     """
     service._autopipette.system_config.trigger_pins = {
         "air": "air_valve",
@@ -53,13 +54,13 @@ def _wire_trigger_pins(service: AutoPipetteService) -> list[list[str]]:
     }
     service.client = FakeWebSocketClient()  # type: ignore[assignment]
     written: list[list[str]] = []
-    real_output = service.output_gcode
+    real_write = service.gcode_manager.write_gcode_file
 
-    def spy(gcode: list[GCode], *args: Any, **kwargs: Any) -> None:
+    def spy(gcode: list[GCode], *args: Any, **kwargs: Any) -> Path:
         written.append(list(gcode))
-        real_output(gcode, *args, **kwargs)
+        return real_write(gcode, *args, **kwargs)
 
-    service.output_gcode = spy  # type: ignore[method-assign]
+    service.gcode_manager.write_gcode_file = spy  # type: ignore[method-assign]
     return written
 
 

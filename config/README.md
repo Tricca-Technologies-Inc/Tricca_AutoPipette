@@ -199,9 +199,6 @@ that file, not in the system file.
 - Network settings
 - Trigger pins (`trigger_pins`, see below)
 - Deck slot boundaries (`deck_grid`, optional, see below)
-- How many cached immediate-job files to keep in Moonraker's
-  `gcodes/tap_cache/` (`immediate_job_cache_files`, optional, default 200;
-  the seeded kiosk buttons and the job running aren't counted or deleted)
 
 #### `trigger_pins` -- optional aliases for Klipper outputs
 

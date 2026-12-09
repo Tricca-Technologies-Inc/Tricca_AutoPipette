@@ -21,22 +21,6 @@ if TYPE_CHECKING:
 GCODE_TIMESTAMP_FORMAT = "%Y-%m-%d-%H-%M-%S-%f.gcode"
 
 
-def render_gcode(gcode: Sequence[str]) -> str:
-    r"""Render G-code lines as a file's text, one line each.
-
-    Args:
-        gcode: G-code lines; a trailing newline on each is optional.
-
-    Returns:
-        The file's text.
-
-    Example:
-        >>> render_gcode(["G28\n", "G90"])
-        'G28\nG90\n'
-    """
-    return "".join(cmd.rstrip("\n") + "\n" for cmd in gcode)
-
-
 class GCodeManager:
     """Manages G-code generation, buffering, and file operations.
 
@@ -190,8 +174,10 @@ class GCodeManager:
 
             with open(file_path, "w", encoding="utf-8") as f:
                 if append_header:
-                    f.write(render_gcode(self._autopipette.get_header()))
-                f.write(render_gcode(gcode))
+                    for comment in self._autopipette.get_header():
+                        f.write(comment.rstrip("\n") + "\n")
+                for cmd in gcode:
+                    f.write(cmd.rstrip("\n") + "\n")
         except OSError as e:
             raise OSError(f"Failed to write G-code file: {file_path}") from e
 
