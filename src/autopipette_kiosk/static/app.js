@@ -491,6 +491,10 @@ const App = (() => {
     new MutationObserver(syncStop).observe(root, { attributes: true, attributeFilter: ['class'] });
     syncStop();
     document.getElementById('noticeLine').addEventListener('click', () => notice(''));
+    // The pill clamps a long reason to two lines; a tap shows all of it (#355).
+    document.getElementById('statusPill').addEventListener('click', (e) => {
+      if (e.currentTarget.title) notice(e.currentTarget.title, { error: true });
+    });
     document.getElementById('pauseResumeBtn').addEventListener('click', () => runControl('/run/resume', 'Resume sent'));
     confirmTap(document.getElementById('pauseCancelBtn'), {
       question: 'Cancel run?', yes: 'Yes, cancel', no: 'Keep running',

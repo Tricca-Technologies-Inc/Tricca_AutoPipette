@@ -208,7 +208,9 @@ def _failed_home(rig: Rig) -> None:
     rig.plane.service._last_job = {
         "filename": "home_all.gcode",
         "state": "cancelled",
-        "message": "Endstop z3 still triggered after retract",
+        # Long on purpose: it once pushed Home under STOP (#355).
+        "message": "Endstop z3 still triggered after retract; check the Z "
+        "endstop wiring, then home all axes again",
     }
     rig.push()
 
