@@ -286,9 +286,11 @@ header {
 /* Shrinks rather than widening the header past STOP (#355). */
 .status-pill { color: var(--muted); max-width: 34vw; flex-shrink: 1; min-width: 0; text-align: left; }
 /* A failed job's reason wraps to two lines rather than hiding in a
-   tooltip (#290). */
+   tooltip (#290), and breaks a word too long for the shrunken pill. The
+   floor width keeps a readable slice when the header is tight (#355). */
 #statusPillLabel {
   white-space: normal; line-height: 1.15; overflow: hidden;
+  overflow-wrap: anywhere; flex: 1 1 auto; min-width: 6ch;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
 }
 .status-pill-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }

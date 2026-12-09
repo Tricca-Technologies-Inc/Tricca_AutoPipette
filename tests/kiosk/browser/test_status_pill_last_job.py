@@ -126,3 +126,31 @@ def test_a_long_message_keeps_home_clear_of_stop_and_stays_readable(
     # The pill truncates; a tap on it shows the whole reason.
     page.click("#statusPill")
     expect(page.locator("#noticeLine")).to_contain_text(LONG_MESSAGE)
+
+
+# One unbroken token longer than the pill, e.g. a G-code file path in
+# Klipper's message (from #357).
+LONG_WORD = "Error:/var/lib/moonraker/gcodes/tap_cache/" + "0123456789abcdef" * 4
+
+
+def test_an_unbroken_long_word_stays_inside_the_pill(
+    page: Page,
+    live_kiosk_server: LiveKioskServer,
+    live_control_plane: LiveControlPlane,
+) -> None:
+    page.set_viewport_size({"width": 800, "height": 480})
+    page.goto(live_kiosk_server.url)
+    _push_last_job(live_control_plane, "error", LONG_WORD)
+    expect(page.locator("#statusPill")).to_have_class(re.compile(r"\berror\b"))
+
+    label = page.locator("#statusPillLabel").bounding_box()
+    pill = page.locator("#statusPill").bounding_box()
+    assert label is not None and pill is not None
+    # The label keeps a readable width and its text breaks inside the pill
+    # instead of running past it.
+    assert label["width"] > 0
+    assert label["x"] + label["width"] <= pill["x"] + pill["width"]
+    assert page.evaluate(
+        "() => { const l = document.getElementById('statusPillLabel');"
+        " return l.scrollWidth <= l.clientWidth; }"
+    )
