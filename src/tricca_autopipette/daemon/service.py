@@ -1373,7 +1373,7 @@ class AutoPipetteService:
                 ok=True, message="Homing all motors started (full init)."
             )
 
-        _, method_name = HomingTargets.MOTOR_METHODS[motors]
+        method_name = HomingTargets.MOTOR_METHODS[motors]
         if motors == "pipette":
             autopipette.home_pipette_motors(self._plunger_axis())
         else:

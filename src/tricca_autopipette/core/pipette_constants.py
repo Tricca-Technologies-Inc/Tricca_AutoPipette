@@ -74,40 +74,27 @@ class PhysicalConstants:
 class HomingTargets:
     """Motor-name lookup tables for the ``home``/``init`` commands.
 
-    Shared between ``commands/movement_commands.py`` (the cmd2 adapter) and
-    ``daemon/service.py`` (``AutoPipetteService.home``/``init``, the
-    business-logic owner) so both stay in sync without either importing
-    from the other.
+    Used by ``daemon/service.py`` (``AutoPipetteService.home``).
 
     Attributes:
-        MOTOR_METHODS: Maps motor name to (output filename, ``AutoPipette``
-            method name) for motors that map directly to a single method.
+        MOTOR_METHODS: Maps a motor name to the ``AutoPipette`` method that
+            homes it, for motors that map directly to a single method.
         MOTOR_SPECIAL: Motor names that don't map to a single method --
             ``"all"`` delegates to ``AutoPipette.init_pipette()`` instead.
-        VALID_MOTORS: Combined set of all valid motor names, kept in sync
-            with ``MOTOR_METHODS``/``MOTOR_SPECIAL`` manually.
+        VALID_MOTORS: Every valid motor name, derived from the two above.
     """
 
-    MOTOR_METHODS: ClassVar[dict[str, tuple[str, str]]] = {
-        "x": ("home_x.gcode", "home_x"),
-        "y": ("home_y.gcode", "home_y"),
-        "z": ("home_z.gcode", "home_z"),
-        "pipette": ("home_pipette.gcode", "home_pipette_motors"),
-        "servo": ("home_servo.gcode", "home_servo"),
+    MOTOR_METHODS: ClassVar[dict[str, str]] = {
+        "x": "home_x",
+        "y": "home_y",
+        "z": "home_z",
+        "pipette": "home_pipette_motors",
+        "servo": "home_servo",
     }
 
-    MOTOR_SPECIAL: ClassVar[dict[str, str]] = {
-        "all": "home_all.gcode",
-    }
+    MOTOR_SPECIAL: frozenset[str] = frozenset({"all"})
 
-    VALID_MOTORS: frozenset[str] = frozenset({
-        "x",
-        "y",
-        "z",
-        "pipette",
-        "servo",
-        "all",
-    })
+    VALID_MOTORS: frozenset[str] = frozenset(MOTOR_METHODS) | MOTOR_SPECIAL
 
 
 class DefaultFilenames:
