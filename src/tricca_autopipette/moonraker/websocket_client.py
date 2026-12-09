@@ -902,7 +902,8 @@ class WebSocketClient:
         """Upload G-code file to server asynchronously using shared session.
 
         Args:
-            file_name: Name to use for the uploaded file on server.
+            file_name: Name to use for the uploaded file on server, relative
+                to the gcodes root (``dir/name.gcode`` puts it in ``dir``).
             file_path: Local path to the file to upload.
 
         Returns:
@@ -941,14 +942,18 @@ class WebSocketClient:
 
             file_content = await loop.run_in_executor(None, read_file)
 
-            # Prepare multipart form data
+            # Prepare multipart form data; a "dir/name" goes in Moonraker's
+            # `path` field, a subfolder of the gcodes root (issue #353).
+            directory, _, base_name = file_name.rpartition("/")
             data = FormData()
             data.add_field(
                 "file",
                 file_content,
-                filename=file_name,
+                filename=base_name,
                 content_type="application/octet-stream",
             )
+            if directory:
+                data.add_field("path", directory)
 
             # Upload file via HTTP POST using shared session
             async with self.session.post(upload_url, data=data) as response:

@@ -39,6 +39,10 @@ class FakeWebSocketClient:
             `send_notification`.
         uploaded_files: Every `(file_name, file_path)` pair passed to
             `upload_gcode_file`.
+        server_files: Moonraker's gcodes root, as uploaded: path (relative
+            to the root) to content. ``server.files.metadata``/
+            ``get_directory``/``delete_file`` answer from it, ahead of the
+            canned-response queue.
     """
 
     def __init__(self, *, connected: bool = True) -> None:
@@ -54,6 +58,7 @@ class FakeWebSocketClient:
         self.sent_requests: list[dict[str, Any]] = []
         self.sent_notifications: list[tuple[str, dict[str, Any] | None]] = []
         self.uploaded_files: list[tuple[str, str]] = []
+        self.server_files: dict[str, str] = {}
         self._message_queue: deque[QueuedMessage] = deque()
 
     def queue_response(self, response: dict[str, Any]) -> None:
@@ -80,12 +85,48 @@ class FakeWebSocketClient:
         """
         del timeout
         self.sent_requests.append(payload)
+        files = self._file_store(payload)
+        if files is not None:
+            return files
         if not self._responses:
             return {"result": {}}
         response = self._responses.popleft()
         if "error" in response:
             raise JsonRpcError(response["error"])
         return response
+
+    def _file_store(self, payload: dict[str, Any]) -> dict[str, Any] | None:
+        """Answer a ``server.files.*`` request from `server_files`.
+
+        Returns:
+            The response, or None for any other method.
+
+        Raises:
+            JsonRpcError: A missing file, as Moonraker answers it.
+        """
+        method = payload.get("method")
+        params: dict[str, str] = payload.get("params") or {}
+        if method == "server.files.metadata":
+            name = params["filename"]
+            if name not in self.server_files:
+                raise JsonRpcError({"code": 404, "message": f"{name} not found"})
+            return {"result": {"filename": name, "size": len(self.server_files[name])}}
+        if method == "server.files.get_directory":
+            prefix = params["path"].removeprefix("gcodes/").rstrip("/") + "/"
+            names = [n for n in self.server_files if n.startswith(prefix)]
+            # Upload order stands in for the modified time.
+            return {
+                "result": {
+                    "files": [
+                        {"filename": n.removeprefix(prefix), "modified": float(i)}
+                        for i, n in enumerate(names)
+                    ]
+                }
+            }
+        if method == "server.files.delete_file":
+            self.server_files.pop(params["path"].removeprefix("gcodes/"), None)
+            return {"result": {}}
+        return None
 
     def send_notification(
         self, method: str, params: dict[str, Any] | None = None
@@ -100,6 +141,10 @@ class FakeWebSocketClient:
             An already-resolved `Future` holding the uploaded file's path.
         """
         self.uploaded_files.append((file_name, str(file_path)))
+        path = Path(file_path)
+        self.server_files[file_name] = (
+            path.read_text(encoding="utf-8") if path.is_file() else ""
+        )
         future: Future[str] = Future()
         future.set_result(f"gcodes/{file_name}")
         return future

@@ -27,7 +27,9 @@ import copy
 import functools
 import logging
 import math
+import os
 import shlex
+import tempfile
 import threading
 import time
 import uuid
@@ -35,6 +37,7 @@ from collections.abc import Callable, Generator, Iterable
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, replace
+from hashlib import sha256
 from pathlib import Path
 from typing import Any, Literal, cast
 from urllib.parse import urljoin, urlsplit
@@ -87,7 +90,7 @@ from tricca_autopipette.core.config_writer import (
 )
 from tricca_autopipette.core.coordinate import Coordinate
 from tricca_autopipette.core.gcode_commands import GCode
-from tricca_autopipette.core.gcode_manager import GCodeManager
+from tricca_autopipette.core.gcode_manager import GCodeManager, render_gcode
 from tricca_autopipette.core.json_config_manager import JsonConfigManager
 from tricca_autopipette.core.location_manager import LocationManager
 from tricca_autopipette.core.pipette_constants import (
@@ -141,6 +144,52 @@ WEBSOCKET_TIMEOUT_SECONDS = 10
 #: which degrades gracefully instead -- see its docstring).
 _NOT_CONNECTED_MSG = "WebSocket not connected. Cannot communicate with pipette."
 _NO_PLATES_MSG = "No plates configured in Klipper (no _PLATE_CFG)."
+
+#: Moonraker gcodes subfolder holding immediate jobs, each named from a hash
+#: of its G-code so a repeated press reuses the file (issue #353).
+JOB_CACHE_DIR = "tap_cache"
+
+#: The kiosk Move page's step selector (``index.html``'s ``.step-btn``s, a
+#: test keeps them in step), in mm: the D-pad and plate jogs seeded on
+#: connect.
+KIOSK_JOG_STEPS_MM = (0.1, 1.0, 10.0)
+
+
+def job_cache_name(text: str) -> str:
+    r"""Name an immediate job's file on Moonraker from its G-code (#353).
+
+    Args:
+        text: The file's full text.
+
+    Returns:
+        ``tap_cache/<first 16 hex digits of its SHA-256>.gcode``.
+
+    Example:
+        >>> job_cache_name("G28\n")
+        'tap_cache/8080cd1d636d28b2.gcode'
+    """
+    return f"{JOB_CACHE_DIR}/{sha256(text.encode()).hexdigest()[:16]}.gcode"
+
+
+def _job_id(job: dict[str, Any]) -> int | None:
+    """Read a Moonraker history entry's ``job_id`` (hex), None if absent.
+
+    Args:
+        job: The history entry's ``job``.
+
+    Returns:
+        The id as an int, or None.
+
+    Example:
+        >>> _job_id({"job_id": "00001A"}), _job_id({})
+        (26, None)
+    """
+    value = job.get("job_id")
+    try:
+        return int(value, 16) if isinstance(value, str) else None
+    except ValueError:
+        return None
+
 
 #: Set for the duration of AutoPipetteService.validate_protocol's dry-run
 #: replay (issue #36). Checked directly by require_homed/
@@ -266,12 +315,17 @@ class _PendingJob:
     """An immediate job started on Klipper, not yet finished (issue #187).
 
     Attributes:
-        filename: The uploaded G-code file's name.
+        filename: The G-code file's name, relative to the gcodes root.
         on_complete: Run if the job completes, or None.
+        after_job_id: The newest Moonraker history ``job_id`` seen before
+            this job started, or None if none was. The same file runs again
+            on every repeat press (issue #353), so only a history entry
+            newer than this one is this job's.
     """
 
     filename: str
     on_complete: Callable[[], None] | None
+    after_job_id: int | None = None
 
 
 @dataclass
@@ -784,6 +838,15 @@ class AutoPipetteService:
         # ended, and that outcome (issue #187).
         self._pending_job: _PendingJob | None = None
         self._last_job: dict[str, str] | None = None
+        # The newest Moonraker history job_id seen, and the seeded kiosk
+        # button files pruning spares (issue #353).
+        self._history_job_id: int | None = None
+        self._seed_names: frozenset[str] = frozenset()
+        # While set, output_gcode collects each immediate job's G-code here
+        # instead of running it (seeding, issue #353).
+        self._capture: list[str] | None = None
+        # Set once connect() is done, so seeding sees Klipper's axis config.
+        self._connected_event = threading.Event()
 
     @staticmethod
     def _load_locations(
@@ -872,6 +935,14 @@ class AutoPipetteService:
         """
         connected = True
         if self.client is not None:
+            # How each immediate job ended (issue #187), and the kiosk's
+            # common button files (issue #353). Registered before start() so
+            # they run for the first connection too, each on its own thread.
+            self.client.register_handler(
+                "notify_history_changed", self._handle_history_changed
+            )
+            self.client.on_connect(self._settle_job_from_history)
+            self.client.on_connect(self._seed_on_connect)
             self.client.start()
             connected = self.client.wait_for_connection(WEBSOCKET_TIMEOUT_SECONDS)
             if not connected:
@@ -880,12 +951,6 @@ class AutoPipetteService:
                     "WebSocketClient will keep retrying in the background"
                 )
 
-        if self.client is not None:
-            # How each immediate job ended (issue #187).
-            self.client.register_handler(
-                "notify_history_changed", self._handle_history_changed
-            )
-            self.client.on_connect(self._settle_job_from_history)
         if self.moonraker_state is not None:
             self.moonraker_state.start()
             self.moonraker_state.on_print_state_change(self._handle_print_state_change)
@@ -905,6 +970,7 @@ class AutoPipetteService:
                 logger.error("Drawer config rejected by Klipper's: %s", problem)
 
         self._run_startup_script()
+        self._connected_event.set()
         return connected
 
     def disconnect(self) -> None:
@@ -1168,7 +1234,6 @@ class AutoPipetteService:
         autopipette.init_pipette(self._plunger_axis())
         self.output_gcode(
             autopipette.get_gcode(),
-            "home_all.gcode",
             on_complete=self._full_home_complete,
         )
         return CommandResult(ok=True, message="Initialisation and homing started.")
@@ -1282,10 +1347,8 @@ class AutoPipetteService:
 
         if plates:
             autopipette.home_plates(plates)
-            name = motors if motors == "plates" else next(iter(plates))
             self.output_gcode(
                 autopipette.get_gcode(),
-                f"home_{name}.gcode",
                 on_complete=lambda: self._model_plates_out(plates),
             )
             return CommandResult(
@@ -1302,21 +1365,20 @@ class AutoPipetteService:
         if motors in HomingTargets.MOTOR_SPECIAL:
             # "all" -- delegate to init_pipette() so coordinate system and
             # speed are always reset alongside homing (identical to init()).
-            filename = HomingTargets.MOTOR_SPECIAL[motors]
             autopipette.init_pipette(self._plunger_axis())
             self.output_gcode(
-                autopipette.get_gcode(), filename, on_complete=self._full_home_complete
+                autopipette.get_gcode(), on_complete=self._full_home_complete
             )
             return CommandResult(
                 ok=True, message="Homing all motors started (full init)."
             )
 
-        filename, method_name = HomingTargets.MOTOR_METHODS[motors]
+        _, method_name = HomingTargets.MOTOR_METHODS[motors]
         if motors == "pipette":
             autopipette.home_pipette_motors(self._plunger_axis())
         else:
             getattr(autopipette, method_name)()
-        self.output_gcode(autopipette.get_gcode(), filename)
+        self.output_gcode(autopipette.get_gcode())
         return CommandResult(ok=True, message=f"Homing {motors} started.")
 
     # ==================== Plate drawer commands (issue #143) ====================
@@ -3145,28 +3207,27 @@ class AutoPipetteService:
     def output_gcode(
         self,
         gcode: list[GCode],
-        filename: str | None = None,
-        append_header: bool = False,
         on_complete: Callable[[], None] | None = None,
     ) -> None:
-        """Write G-code to file and upload for execution.
+        """Buffer G-code, or run it now as an immediate job.
 
         Operates in two modes based on ``GCodeManager`` state:
 
         1. Batch mode: appends to the buffer for later combined upload.
-        2. Immediate mode: writes to file and uploads/executes immediately,
-           as the pending immediate job: how it ends (Moonraker's job
-           history, ``notify_history_changed``) is reported as
-           ``last_job`` (issue #187), None again while the next job is
-           pending.
+        2. Immediate mode: starts it as a print of ``tap_cache/<hash>.gcode``
+           (:func:`job_cache_name`), uploading the file only if Moonraker
+           doesn't have it yet (issue #353), as the pending immediate job:
+           how it ends (Moonraker's job history, ``notify_history_changed``)
+           is reported as ``last_job`` (issue #187), None again while the
+           next job is pending. While seeding (``_capture`` set) the text is
+           only collected.
 
         Args:
             gcode: List of G-code command strings.
-            filename: Output filename, or None to auto-generate a timestamp.
-            append_header: Whether to prepend the configuration header.
             on_complete: Run once the job completes (immediate mode), or at
                 once in batch mode, where the run's compile-time model moves
-                on with the buffer. Not run if the job fails.
+                on with the buffer. Not run if the job fails, nor while
+                seeding.
 
         Raises:
             OSError: If the G-code file can't be written.
@@ -3192,23 +3253,203 @@ class AutoPipetteService:
                 on_complete()
             return
 
+        text = render_gcode(gcode)
+        if self._capture is not None:
+            self._capture.append(text)
+            return
+
         if self.client is None:
             logger.error("Cannot upload G-code: no WebSocket client configured.")
             return
 
-        file_path = self.gcode_manager.write_gcode_file(gcode, filename, append_header)
-        self.upload_and_execute_gcode(file_path.name, file_path, delete_file=True)
+        name = job_cache_name(text)
+        uploaded = self._ensure_uploaded(name, text)
+        after_job_id = self._history_job_id
+        self.client.send_jsonrpc(self.mrr.printer_print_start(name))
         if self._pending_job is not None:
             logger.warning(
                 "Starting %s while %s is still pending: Moonraker never "
                 "reported how it finished.",
-                file_path.name,
+                name,
                 self._pending_job.filename,
             )
-        self._pending_job = _PendingJob(file_path.name, on_complete)
+        self._pending_job = _PendingJob(name, on_complete, after_job_id)
         if self._last_job is not None:
             self._last_job = None
             self._broadcast_status()
+        if uploaded:
+            self._prune_job_cache()
+
+    # ==================== Immediate-job cache (issue #353) ====================
+    #
+    # Every upload costs Moonraker's metadata scan, ~1.1 s on a CB1. An
+    # immediate job's file is named from its content and kept, so a repeat
+    # press only starts it; the kiosk's common buttons are uploaded on
+    # connect so even a first press is fast.
+
+    def _ensure_uploaded(self, name: str, text: str) -> bool:
+        """Upload ``text`` as ``name`` unless Moonraker already has it.
+
+        Args:
+            name: Path relative to the gcodes root (:func:`job_cache_name`).
+            text: The file's text.
+
+        Returns:
+            Whether it was uploaded.
+
+        Raises:
+            RuntimeError: If there is no WebSocket client.
+            OSError: If the local temp file can't be written.
+            Exception: Whatever the metadata check (other than "not found")
+                or the upload raises.
+        """  # ruff: ignore[docstring-extraneous-exception]
+        if self.client is None:
+            raise RuntimeError("WebSocket client not initialized.")
+        try:
+            response = self.client.send_jsonrpc(self.mrr.server_files_metadata(name))
+            if as_dict(response.get("result")):
+                return False
+        except JsonRpcError:
+            pass  # Not there yet.
+        temp_dir = self.gcode_manager.gcode_path / "temp"
+        temp_dir.mkdir(parents=True, exist_ok=True)
+        fd, temp_name = tempfile.mkstemp(suffix=".gcode", dir=temp_dir)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(text)
+            self.upload_gcode(name, Path(temp_name))
+        finally:
+            Path(temp_name).unlink(missing_ok=True)
+        return True
+
+    def _prune_job_cache(self) -> None:
+        """Delete the oldest cached jobs beyond ``immediate_job_cache_files``.
+
+        Seeded kiosk button files aren't counted or deleted, and the pending
+        job (the one printing) is never deleted. A failure is logged, not
+        raised: the job already started.
+        """
+        client = self.client
+        if client is None:
+            return
+        limit = self._autopipette.system_config.immediate_job_cache_files
+        pending = self._pending_job.filename if self._pending_job else None
+        try:
+            response = client.send_jsonrpc(
+                self.mrr.server_files_get_directory(f"gcodes/{JOB_CACHE_DIR}")
+            )
+            listing = as_dict(response.get("result")).get("files")
+            files = [as_dict(f) for f in cast("list[Any]", listing or [])]
+            files.sort(key=lambda f: f.get("modified") or 0, reverse=True)
+            names = [
+                f"{JOB_CACHE_DIR}/{f['filename']}"
+                for f in files
+                if isinstance(f.get("filename"), str)
+            ]
+            stale = [n for n in names if n not in self._seed_names][limit:]
+            for name in stale:
+                if name != pending:
+                    client.send_jsonrpc(self.mrr.server_files_delete(f"gcodes/{name}"))
+        except Exception:
+            logger.warning(
+                "Could not prune Moonraker's %s/", JOB_CACHE_DIR, exc_info=True
+            )
+
+    def _seed_gcode(self) -> dict[str, str]:
+        """Build the kiosk's common button files, without running anything.
+
+        Each press goes through the same service method a real one does,
+        with ``output_gcode`` capturing instead of running and the state a
+        dry run would restore put back, so the bytes (and the name) match
+        a real press now: the D-pad's jogs on every axis, direction and
+        step, Home, Plates out, each homed plate's jog steps from where it
+        is, and each output on and off. A press that refuses is skipped.
+        Call under the dispatch lock.
+
+        Returns:
+            File name to text.
+        """
+        config = self.axis_config
+        presses: list[Callable[[], object]] = [self.init]
+        for step in KIOSK_JOG_STEPS_MM:
+            for sign in (1, -1):
+                offset = sign * step
+                presses += [
+                    functools.partial(self.move_rel, MoveRelArgs(*xyz, jog=True))
+                    for xyz in (
+                        (offset, 0.0, 0.0),
+                        (0.0, offset, 0.0),
+                        (0.0, 0.0, offset),
+                    )
+                ]
+                presses += [
+                    functools.partial(
+                        self.plate_move,
+                        PlateMoveArgs(plate.name, str(offset), None, rel=True),
+                    )
+                    for plate in config.plates
+                ]
+        if config.plates:
+            presses.append(self.plates_out)
+        presses += [
+            functools.partial(self.trigger, TriggerArgs(output.name, state))
+            for output in config.outputs
+            for state in ("on", "off")
+        ]
+
+        captured: list[str] = []
+        self._capture = captured
+        token = _dry_run.set(True)
+        try:
+            with self.domain_state_snapshot(restore="always"):
+                for press in presses:
+                    try:
+                        press()
+                    except Exception as e:
+                        logger.debug("Not seeding a press: %s", e)
+                    self._autopipette.get_gcode()  # Drop what a refusal left.
+        finally:
+            _dry_run.reset(token)
+            self._capture = None
+        return {job_cache_name(text): text for text in captured}
+
+    def _upload_missing(self, files: dict[str, str]) -> None:
+        """Upload each seeded file Moonraker doesn't have; log failures.
+
+        Args:
+            files: File name to text, as :meth:`_seed_gcode` builds them.
+        """
+        self._seed_names = frozenset(files)
+        for name, text in files.items():
+            try:
+                self._ensure_uploaded(name, text)
+            except Exception as e:
+                logger.warning("Could not seed %s: %s", name, e)
+
+    def _seed_on_connect(self) -> None:
+        """Seed the kiosk's button files once connected (issue #353).
+
+        Runs on the client's connect thread, after :meth:`connect` is done
+        (Klipper's axis config is read by then). The files are built under
+        the dispatch lock, on the event loop, then uploaded outside it, so
+        no command waits on the uploads. Without a running loop (``connect``
+        called with no daemon) it does nothing.
+        """
+        loop = self._loop
+        if loop is None or not loop.is_running() or self.client is None:
+            return
+        self._connected_event.wait()
+
+        async def build() -> dict[str, str]:
+            async with self._lock:
+                return await asyncio.to_thread(self._seed_gcode)
+
+        try:
+            files = asyncio.run_coroutine_threadsafe(build(), loop).result()
+        except Exception:
+            logger.warning("Could not build the seed files", exc_info=True)
+            return
+        self._upload_missing(files)
 
     # ==================== WebSocket diagnostics ====================
     #
@@ -5274,6 +5515,7 @@ class AutoPipetteService:
             cast("list[Any]", params)[0] if isinstance(params, list) else params
         )
         job = as_dict(entry.get("job"))
+        job_id = self._note_job_id(job)
         filename, status = job.get("filename"), job.get("status")
         if (
             entry.get("action") == "finished"
@@ -5281,17 +5523,35 @@ class AutoPipetteService:
             and isinstance(status, str)
         ):
             asyncio.run_coroutine_threadsafe(
-                self._apply_job_finished(filename, status), self._loop
+                self._apply_job_finished(filename, status, job_id), self._loop
             )
+
+    def _note_job_id(self, job: dict[str, Any]) -> int | None:
+        """Remember the newest Moonraker history ``job_id`` seen (#353).
+
+        Args:
+            job: A history entry's ``job``.
+
+        Returns:
+            Its ``job_id``, or None if it has none.
+        """
+        job_id = _job_id(job)
+        if job_id is not None and (
+            self._history_job_id is None or job_id > self._history_job_id
+        ):
+            self._history_job_id = job_id
+        return job_id
 
     def _settle_job_from_history(self) -> None:
         """Settle a pending job that finished while Moonraker was unreachable.
 
         Its ``notify_history_changed`` went to no connection, so the newest
-        history entry is read on reconnect instead (issue #258). Runs on the
+        history entry is read on reconnect instead (issue #258). Its
+        ``job_id`` is remembered even with nothing pending, so the next job
+        knows which entries are older than it (issue #353). Runs on the
         client's connect thread.
         """
-        if self._pending_job is None or self.client is None or self._loop is None:
+        if self.client is None:
             return
         try:
             response = self.client.send_jsonrpc(
@@ -5304,17 +5564,22 @@ class AutoPipetteService:
         if not isinstance(jobs, list) or not jobs:
             return
         job = as_dict(cast("list[Any]", jobs)[0])
+        job_id = self._note_job_id(job)
         filename, status = job.get("filename"), job.get("status")
         if (
-            isinstance(filename, str)
+            self._pending_job is not None
+            and self._loop is not None
+            and isinstance(filename, str)
             and isinstance(status, str)
             and status != "in_progress"
         ):
             asyncio.run_coroutine_threadsafe(
-                self._apply_job_finished(filename, status), self._loop
+                self._apply_job_finished(filename, status, job_id), self._loop
             )
 
-    async def _apply_job_finished(self, filename: str, status: str) -> None:
+    async def _apply_job_finished(
+        self, filename: str, status: str, job_id: int | None = None
+    ) -> None:
         """Settle the pending immediate job, if this finished job is it.
 
         Args:
@@ -5322,10 +5587,19 @@ class AutoPipetteService:
             status: Its history status: ``completed`` runs the job's
                 ``on_complete``; anything else (``cancelled``, ``error``,
                 ``klippy_shutdown``, ...) is a failure.
+            job_id: Its history ``job_id``, or None if it had none. An entry
+                no newer than the newest seen before the job started is an
+                earlier run of the same file (issue #353), and is ignored.
         """
         async with self._lock:
             job = self._pending_job
             if job is None or job.filename != filename:
+                return
+            if (
+                job_id is not None
+                and job.after_job_id is not None
+                and job_id <= job.after_job_id
+            ):
                 return
             self._pending_job = None
             state = self.moonraker_state

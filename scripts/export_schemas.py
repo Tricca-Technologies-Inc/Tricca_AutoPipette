@@ -274,6 +274,11 @@ def _system_schema(gantry: Schema, pipette: Schema, liquid: Schema) -> Schema:
                 "additionalProperties": {"type": "string"},
             },
             "deck_grid": {"anyOf": [deck_grid, {"type": "null"}]},
+            "immediate_job_cache_files": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Cached immediate-job files kept on Moonraker",
+            },
         },
         "$defs": defs,
     }

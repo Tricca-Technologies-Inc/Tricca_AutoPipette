@@ -1034,6 +1034,9 @@ class SystemConfig(BaseModel):
         deck_grid: Slot boundaries the kiosk's Deck page draws, or None.
         trigger_pins: Trigger channel alias (``air``, ``shake``, ...) to the
             Klipper ``[output_pin]`` it drives, for the ``trigger`` command.
+        immediate_job_cache_files: How many cached immediate-job files
+            (``tap_cache/`` on Moonraker, issue #353) to keep, besides the
+            seeded kiosk buttons and the pending job; older ones are deleted.
 
     Example:
         >>> config = SystemConfig(
@@ -1088,6 +1091,16 @@ class SystemConfig(BaseModel):
         description=(
             "Trigger channel alias -> Klipper [output_pin] name; a channel "
             "is valid only if it's a key here"
+        ),
+    )
+
+    # Moonraker-side cache of immediate jobs (issue #353)
+    immediate_job_cache_files: int = Field(
+        default=200,
+        ge=1,
+        description=(
+            "Cached immediate-job files kept in Moonraker's tap_cache/, "
+            "besides the seeded kiosk buttons and the pending job"
         ),
     )
 
