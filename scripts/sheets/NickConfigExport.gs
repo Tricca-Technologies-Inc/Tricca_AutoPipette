@@ -37,7 +37,11 @@
  * small pipette's "in" positions (drawers tab, p1000_position_mm column), or by
  * the nozzle spacing when none is measured. The nozzle spacing is the
  * nozzle_spacing_mm row on the optional _settings tab (columns setting | value |
- * notes); without that tab or row it is P1000_NOZZLE_SHIFT_MM (36.7). The twin's x is the hole's gantry
+ * notes); without that tab or row it is P1000_NOZZLE_SHIFT_MM (36.7).
+ * The same tab can hold p1000_y_offset_mm (added to every twin's y) and
+ * p1000_z_offset_mm (added to every twin's dip_top / dip_btm, except tipboxes;
+ * z grows downward), both default 0. They are trims on top of tapd's
+ * deck_offset y / z for the large pipette, so don't enter the same offset in both. The twin's x is the hole's gantry
  * position at the large stop, and tapd's deck_offset adds the nozzle spacing
  * on top, so the stops don't have to differ by exactly the nozzle spacing.
  * An optional p1000_x_trim_mm per drawer (drawers tab) is added to every twin
@@ -209,7 +213,8 @@ function checkActiveTab() {
     const parsed = parseSettingsValues_(sheet.getDataRange().getValues());
     showReport_(sheet.getName(), {
       errors: parsed.errors, warnings: parsed.warnings, count: 1,
-      json: JSON.stringify({ nozzle_spacing_mm: parsed.nozzleSpacing }, null, 2),
+      json: JSON.stringify({ nozzle_spacing_mm: parsed.nozzleSpacing,
+        p1000_y_offset_mm: parsed.offsetY, p1000_z_offset_mm: parsed.offsetZ }, null, 2),
     }, null);
     return;
   }
@@ -253,6 +258,7 @@ function buildLocations_(tabName, values, drawerValues, plateTypeValues, slotVal
   settings.errors.forEach(e => errors.push(`${CONFIG.SETTINGS_SHEET} tab: ` + e));
   settings.warnings.forEach(w => warnings.push(`${CONFIG.SETTINGS_SHEET} tab: ` + w));
   const nozzleSpacing = settings.nozzleSpacing;
+  const round2_ = v => Math.round(v * 100) / 100;
   const drawerTable = parseDrawerValues_(drawerValues);
   drawerTable.errors.forEach(e => errors.push('drawers tab: ' + e));
   // File names on the plate_types tab, to check plate_file against (if the tab exists).
@@ -412,6 +418,14 @@ function buildLocations_(tabName, values, drawerValues, plateTypeValues, slotVal
           const trim = d.trim === undefined ? 0 : d.trim;
           twin.x = Math.round((entry.x + dxPerMm * deltaP + trim) * 10) / 10;
           twin.stop = twinStop;
+          // Extra trims for the large pipette, on top of tapd's deck_offset.
+          if (settings.offsetY !== 0 && twin.y !== undefined) twin.y = round2_(twin.y + settings.offsetY);
+          if (settings.offsetZ !== 0 && entry.type !== 'tipbox') {
+            // Z grows downward, so a positive offset dips deeper. tapd doesn't shift tipbox dips either.
+            ['dip_top', 'dip_btm'].forEach(k => {
+              if (twin[k] !== undefined) twin[k] = round2_(twin[k] + settings.offsetZ);
+            });
+          }
           if (twin.x < 0) errors.push(`${where}: p1000 twin x would be ${twin.x}, below 0.`);
           seen[twinName] = rowNum;
           plates.push(orderKeys_(twin));
@@ -652,7 +666,7 @@ function checkSlots_(slotValues, drawerValues, plateTypeValues) {
  * value keep the built-in defaults. Returns {nozzleSpacing, errors, warnings}.
  */
 function parseSettingsValues_(values) {
-  const out = { nozzleSpacing: CONFIG.P1000_NOZZLE_SHIFT_MM, errors: [], warnings: [] };
+  const out = { nozzleSpacing: CONFIG.P1000_NOZZLE_SHIFT_MM, offsetY: 0, offsetZ: 0, errors: [], warnings: [] };
   if (!values || values.length === 0) return out;
   const headers = values[0].map(h => String(h).trim().toLowerCase());
   const sc = headers.indexOf('setting');
@@ -664,17 +678,22 @@ function parseSettingsValues_(values) {
   for (let r = 1; r < values.length; r++) {
     const key = String(values[r][sc]).trim();
     if (!key) continue;
-    if (key !== 'nozzle_spacing_mm') {
+    if (['nozzle_spacing_mm', 'p1000_y_offset_mm', 'p1000_z_offset_mm'].indexOf(key) === -1) {
       out.warnings.push(`row ${r + 1}: unknown setting "${key}" (ignored).`);
       continue;
     }
     const raw = values[r][vc];
     if (raw === '' || raw === null || raw === undefined) continue;
     const n = typeof raw === 'number' ? raw : Number(String(raw).trim());
-    if (!isFinite(n) || n <= 0) {
-      out.errors.push(`row ${r + 1}: nozzle_spacing_mm must be a positive number (got "${raw}").`);
-    } else {
+    if (!isFinite(n) || (key === 'nozzle_spacing_mm' && n <= 0)) {
+      const need = key === 'nozzle_spacing_mm' ? 'a positive number' : 'a number';
+      out.errors.push(`row ${r + 1}: ${key} must be ${need} (got "${raw}").`);
+    } else if (key === 'nozzle_spacing_mm') {
       out.nozzleSpacing = n;
+    } else if (key === 'p1000_y_offset_mm') {
+      out.offsetY = n;
+    } else {
+      out.offsetZ = n;
     }
   }
   return out;

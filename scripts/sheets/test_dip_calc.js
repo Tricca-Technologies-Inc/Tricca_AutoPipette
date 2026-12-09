@@ -146,3 +146,37 @@ console.log('ok');
   assert.ok(typo.warnings.some(w => /nozle_spacing_mm/.test(w)));
   console.log('ok nozzle spacing');
 }
+
+// ---- p1000 y / z offsets (settings tab)
+{
+  const drw = [['drawer', 'stop_name', 'position_mm', 'is_pipetting_stop'], ['plate1', 'col_a', 90, 'yes']];
+  const slt = [['slot', 'x', 'y', 'z', 'drawer', 'stop', 'plate_file'], ['l', 100, 20, 0, 'plate1', 'col_a', 'v4.json']];
+  const rows = [['name', 'slot', 'p1000', 'dip_top', 'dip_btm'], ['A', 'l', 'YES', 10, 14]];
+  const st = (...kv) => [['setting', 'value', 'notes']].concat(kv.map(([k, v]) => [k, v, '']));
+  const go = s => m.buildLocations_('t', rows, drw, pt, slt, s);
+  const get = (s, n) => JSON.parse(go(s).json).plates.find(p => p.name === n);
+
+  // default: twins are untouched in y and z
+  let a = get(undefined, 'A_p1000');
+  assert.strictEqual(a.y, 20); assert.strictEqual(a.dip_top, 10); assert.strictEqual(a.dip_btm, 14);
+  // offsets move the twin only (y; dip depths for z), never the small-pipette entry
+  const s = st(['p1000_y_offset_mm', 1.5], ['p1000_z_offset_mm', -2]);
+  assert.deepStrictEqual(go(s).errors, []);
+  a = get(s, 'A_p1000');
+  assert.strictEqual(a.y, 21.5); assert.strictEqual(a.dip_top, 8); assert.strictEqual(a.dip_btm, 12);
+  const small = get(s, 'A');
+  assert.strictEqual(small.y, 20); assert.strictEqual(small.dip_top, 10);
+  // zero, blank and negative y are fine; text that isn't a number is an error
+  assert.strictEqual(get(st(['p1000_y_offset_mm', 0]), 'A_p1000').y, 20);
+  assert.strictEqual(get(st(['p1000_y_offset_mm', '']), 'A_p1000').y, 20);
+  assert.strictEqual(get(st(['p1000_y_offset_mm', -0.4]), 'A_p1000').y, 19.6);
+  for (const k of ['p1000_y_offset_mm', 'p1000_z_offset_mm']) {
+    assert.ok(go(st([k, 'abc'])).errors.some(e => e.includes(k)), k);
+  }
+  // spacing and offsets are independent
+  assert.strictEqual(get(st(['nozzle_spacing_mm', 40], ['p1000_y_offset_mm', 1]), 'A_p1000').x, 60);
+  const p = m.parseSettingsValues_(s);
+  assert.strictEqual(p.offsetY, 1.5); assert.strictEqual(p.offsetZ, -2);
+  assert.strictEqual(m.parseSettingsValues_(undefined).offsetY, 0);
+  console.log('ok p1000 y/z offsets');
+}
