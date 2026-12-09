@@ -33,7 +33,7 @@ import tempfile
 import threading
 import time
 import uuid
-from collections.abc import Callable, Generator, Iterable
+from collections.abc import Callable, Generator, Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, replace
@@ -171,24 +171,32 @@ def job_cache_name(text: str) -> str:
     return f"{JOB_CACHE_DIR}/{sha256(text.encode()).hexdigest()[:16]}.gcode"
 
 
-def _job_id(job: dict[str, Any]) -> int | None:
-    """Read a Moonraker history entry's ``job_id`` (hex), None if absent.
+def job_poll_delays(first_ms: int, max_ms: int) -> Iterator[float]:
+    """Seconds to wait before each poll of a pending job (issue #356).
+
+    Doubles from ``first_ms`` up to ``max_ms``, then stays there.
 
     Args:
-        job: The history entry's ``job``.
+        first_ms: The first wait, in ms.
+        max_ms: The longest wait, in ms.
 
-    Returns:
-        The id as an int, or None.
+    Yields:
+        Each wait, in seconds.
 
     Example:
-        >>> _job_id({"job_id": "00001A"}), _job_id({})
-        (26, None)
+        >>> from itertools import islice
+        >>> list(islice(job_poll_delays(100, 1000), 6))
+        [0.1, 0.2, 0.4, 0.8, 1.0, 1.0]
     """
-    value = job.get("job_id")
-    try:
-        return int(value, 16) if isinstance(value, str) else None
-    except ValueError:
-        return None
+    delay = min(first_ms, max_ms)
+    while True:
+        yield delay / 1000
+        delay = min(delay * 2, max_ms)
+
+
+#: Klipper's ``print_stats.state`` when a job has ended, as ``last_job``
+#: reports it (Moonraker history's words, which clients already check).
+_JOB_ENDS = {"complete": "completed", "error": "error", "cancelled": "cancelled"}
 
 
 #: Set for the duration of AutoPipetteService.validate_protocol's dry-run
@@ -317,15 +325,10 @@ class _PendingJob:
     Attributes:
         filename: The G-code file's name, relative to the gcodes root.
         on_complete: Run if the job completes, or None.
-        after_job_id: The newest Moonraker history ``job_id`` seen before
-            this job started, or None if none was. The same file runs again
-            on every repeat press (issue #353), so only a history entry
-            newer than this one is this job's.
     """
 
     filename: str
     on_complete: Callable[[], None] | None
-    after_job_id: int | None = None
 
 
 @dataclass
@@ -838,9 +841,7 @@ class AutoPipetteService:
         # ended, and that outcome (issue #187).
         self._pending_job: _PendingJob | None = None
         self._last_job: dict[str, str] | None = None
-        # The newest Moonraker history job_id seen, and the seeded kiosk
-        # button files pruning spares (issue #353).
-        self._history_job_id: int | None = None
+        # The seeded kiosk button files pruning spares (issue #353).
         self._seed_names: frozenset[str] = frozenset()
         # While set, output_gcode collects each immediate job's G-code here
         # instead of running it (seeding, issue #353).
@@ -935,13 +936,8 @@ class AutoPipetteService:
         """
         connected = True
         if self.client is not None:
-            # How each immediate job ended (issue #187), and the kiosk's
-            # common button files (issue #353). Registered before start() so
-            # they run for the first connection too, each on its own thread.
-            self.client.register_handler(
-                "notify_history_changed", self._handle_history_changed
-            )
-            self.client.on_connect(self._settle_job_from_history)
+            # The kiosk's common button files (issue #353). Registered
+            # before start() so it runs for the first connection too.
             self.client.on_connect(self._seed_on_connect)
             self.client.start()
             connected = self.client.wait_for_connection(WEBSOCKET_TIMEOUT_SECONDS)
@@ -3217,7 +3213,7 @@ class AutoPipetteService:
         2. Immediate mode: starts it as a print of ``tap_cache/<hash>.gcode``
            (:func:`job_cache_name`), uploading the file only if Moonraker
            doesn't have it yet (issue #353), as the pending immediate job:
-           how it ends (Moonraker's job history, ``notify_history_changed``)
+           how it ends (polled from Klipper's ``print_stats``, issue #356)
            is reported as ``last_job`` (issue #187), None again while the
            next job is pending. While seeding (``_capture`` set) the text is
            only collected.
@@ -3264,7 +3260,8 @@ class AutoPipetteService:
 
         name = job_cache_name(text)
         uploaded = self._ensure_uploaded(name, text)
-        after_job_id = self._history_job_id
+        if self.moonraker_state is not None:
+            self.moonraker_state.clear_gcode_error()
         self.client.send_jsonrpc(self.mrr.printer_print_start(name))
         if self._pending_job is not None:
             logger.warning(
@@ -3273,7 +3270,10 @@ class AutoPipetteService:
                 name,
                 self._pending_job.filename,
             )
-        self._pending_job = _PendingJob(name, on_complete, after_job_id)
+        job = _PendingJob(name, on_complete)
+        self._pending_job = job
+        if self._loop is not None:
+            asyncio.run_coroutine_threadsafe(self._poll_job(job), self._loop)
         if self._last_job is not None:
             self._last_job = None
             self._broadcast_status()
@@ -5498,117 +5498,65 @@ class AutoPipetteService:
                 return
             self._broadcast_status()
 
-    def _handle_history_changed(self, params: Any) -> None:  # ruff:ignore[any-type]
-        """Marshal a Moonraker ``notify_history_changed`` push onto the loop.
+    async def _poll_job(self, job: _PendingJob) -> None:
+        """Ask Klipper how an immediate job is doing until it ends (#356).
 
-        Needs Moonraker's ``[history]`` component. Only ``finished`` entries
-        matter: each names the job's file and how it ended, one per job, so
-        back-to-back short jobs can't be missed the way ``print_stats``
-        diffs can.
-
-        Args:
-            params: ``[{"action", "job": {"filename", "status", ...}}]``.
-        """
-        if self._loop is None or not params:
-            return
-        entry = as_dict(
-            cast("list[Any]", params)[0] if isinstance(params, list) else params
-        )
-        job = as_dict(entry.get("job"))
-        job_id = self._note_job_id(job)
-        filename, status = job.get("filename"), job.get("status")
-        if (
-            entry.get("action") == "finished"
-            and isinstance(filename, str)
-            and isinstance(status, str)
-        ):
-            asyncio.run_coroutine_threadsafe(
-                self._apply_job_finished(filename, status, job_id), self._loop
-            )
-
-    def _note_job_id(self, job: dict[str, Any]) -> int | None:
-        """Remember the newest Moonraker history ``job_id`` seen (#353).
+        Polls ``print_stats`` (:func:`job_poll_delays`), outside the dispatch
+        lock, until it reads an end state for the job's file or the job is no
+        longer pending. ``printer.print.start`` has returned, so
+        ``print_stats`` describes this job. A failed query (no connection)
+        is retried, so a job that ended while Moonraker was unreachable
+        settles on reconnect.
 
         Args:
-            job: A history entry's ``job``.
-
-        Returns:
-            Its ``job_id``, or None if it has none.
+            job: The job just started.
         """
-        job_id = _job_id(job)
-        if job_id is not None and (
-            self._history_job_id is None or job_id > self._history_job_id
-        ):
-            self._history_job_id = job_id
-        return job_id
-
-    def _settle_job_from_history(self) -> None:
-        """Settle a pending job that finished while Moonraker was unreachable.
-
-        Its ``notify_history_changed`` went to no connection, so the newest
-        history entry is read on reconnect instead (issue #258). Its
-        ``job_id`` is remembered even with nothing pending, so the next job
-        knows which entries are older than it (issue #353). Runs on the
-        client's connect thread.
-        """
-        if self.client is None:
+        config = self._autopipette.system_config
+        query = self.mrr.printer_objects_query({
+            "print_stats": ["state", "filename", "message"]
+        })
+        for delay in job_poll_delays(config.job_poll_first_ms, config.job_poll_max_ms):
+            await asyncio.sleep(delay)
+            client = self.client
+            if self._pending_job is not job or client is None:
+                return
+            try:
+                response = await asyncio.to_thread(client.send_jsonrpc, query)
+            except Exception:
+                logger.debug("print_stats poll failed; retrying", exc_info=True)
+                continue
+            status = as_dict(as_dict(response.get("result")).get("status"))
+            stats = as_dict(status.get("print_stats"))
+            state = _JOB_ENDS.get(str(stats.get("state")))
+            if state is None or stats.get("filename") != job.filename:
+                continue
+            tracker = self.moonraker_state
+            message = stats.get("message")
+            if not isinstance(message, str) or not message:
+                message = tracker.gcode_error if tracker is not None else ""
+            await self._settle_job(job, state, message)
             return
-        try:
-            response = self.client.send_jsonrpc(
-                self.mrr.server_history_list(limit=1, order="desc")
-            )
-        except Exception:
-            logger.warning("Could not read Moonraker's job history", exc_info=True)
-            return
-        jobs = as_dict(response.get("result")).get("jobs")
-        if not isinstance(jobs, list) or not jobs:
-            return
-        job = as_dict(cast("list[Any]", jobs)[0])
-        job_id = self._note_job_id(job)
-        filename, status = job.get("filename"), job.get("status")
-        if (
-            self._pending_job is not None
-            and self._loop is not None
-            and isinstance(filename, str)
-            and isinstance(status, str)
-            and status != "in_progress"
-        ):
-            asyncio.run_coroutine_threadsafe(
-                self._apply_job_finished(filename, status, job_id), self._loop
-            )
 
-    async def _apply_job_finished(
-        self, filename: str, status: str, job_id: int | None = None
-    ) -> None:
-        """Settle the pending immediate job, if this finished job is it.
+    async def _settle_job(self, job: _PendingJob, state: str, message: str) -> None:
+        """Record how the pending immediate job ended, if it still is pending.
 
         Args:
-            filename: The finished job's file, as Moonraker's history has it.
-            status: Its history status: ``completed`` runs the job's
-                ``on_complete``; anything else (``cancelled``, ``error``,
-                ``klippy_shutdown``, ...) is a failure.
-            job_id: Its history ``job_id``, or None if it had none. An entry
-                no newer than the newest seen before the job started is an
-                earlier run of the same file (issue #353), and is ignored.
+            job: The job that ended.
+            state: ``completed`` runs its ``on_complete``; anything else
+                (``error``, ``cancelled``, ``klippy_shutdown``, ...) is a
+                failure.
+            message: Klipper's error text, or empty.
         """
         async with self._lock:
-            job = self._pending_job
-            if job is None or job.filename != filename:
-                return
-            if (
-                job_id is not None
-                and job.after_job_id is not None
-                and job_id <= job.after_job_id
-            ):
+            if self._pending_job is not job:
                 return
             self._pending_job = None
-            state = self.moonraker_state
             self._last_job = {
-                "filename": filename,
-                "state": status,
-                "message": state.print_message if state is not None else "",
+                "filename": job.filename,
+                "state": state,
+                "message": message,
             }
-            if status == "completed" and job.on_complete is not None:
+            if state == "completed" and job.on_complete is not None:
                 job.on_complete()
             self._broadcast_status()
 
@@ -5635,6 +5583,18 @@ class AutoPipetteService:
         """
         if new_state != "ready" and self._handed_off:
             self._end_run("error", f"Print job ended: Klipper {new_state}")
+        job, tracker = self._pending_job, self.moonraker_state
+        if new_state != "ready" and job is not None and tracker is not None:
+            # The job died with Klippy (issue #356).
+            task = asyncio.ensure_future(
+                self._settle_job(
+                    job,
+                    f"klippy_{new_state}",
+                    tracker.gcode_error or tracker.klippy_message,
+                )
+            )
+            self._background_tasks.add(task)
+            task.add_done_callback(self._background_tasks.discard)
         self._broadcast_status()
 
     def _broadcast_status(self) -> None:

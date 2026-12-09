@@ -651,6 +651,17 @@ class TestPrintMessage:
 
         assert tracker.print_message == ""
 
+    def test_clear_gcode_error_forgets_it(
+        self, fake_websocket_client: FakeWebSocketClient
+    ) -> None:
+        tracker = _tracker(fake_websocket_client)
+        tracker._on_gcode_response(["!! old failure"])
+        assert tracker.gcode_error == "old failure"
+
+        tracker.clear_gcode_error()
+
+        assert tracker.gcode_error == ""
+
 
 class TestDisplayMessage:
     """``display_status.message`` is the reason shown before a ``PAUSE``."""

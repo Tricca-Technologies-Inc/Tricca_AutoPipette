@@ -156,7 +156,7 @@ class TestForcedRehome:
         svc.init()
         # Only once Moonraker reports the home completed (issue #187).
         assert svc._pending_job is not None
-        asyncio.run(svc._apply_job_finished(svc._pending_job.filename, "completed"))
+        asyncio.run(svc._settle_job(svc._pending_job, "completed", ""))
 
         assert svc.move(MoveArgs(x=1.0, y=1.0, z=1.0)).ok
 

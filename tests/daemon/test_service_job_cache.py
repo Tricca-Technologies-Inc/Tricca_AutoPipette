@@ -54,8 +54,12 @@ def svc(service: AutoPipetteService) -> Iterator[AutoPipetteService]:
     state.homed_plates = {"plate1"}
     state.positions = {"U": 10.0, "Z": 0.0}
     service._homing_invalidated = False
+    config = service._autopipette.system_config
+    config.job_poll_first_ms = config.job_poll_max_ms = 1
     service._loop = asyncio.new_event_loop()
     yield service
+    service._pending_job = None  # ends any poll
+    service._loop.run_until_complete(asyncio.sleep(0.01))
     service._loop.close()
 
 
@@ -149,78 +153,23 @@ def test_no_client_still_just_logs(service: AutoPipetteService) -> None:
     assert service.move_rel(_rel(x=1.0)).ok
 
 
-# ---- settling a job whose file was run before (#187) ----------------------
+# ---- settling a job whose file was run before (#187, #356) ----------------
 
 
-def _history(
-    svc: AutoPipetteService, action: str, filename: str, status: str, job_id: str
-) -> None:
-    svc._handle_history_changed([
-        {
-            "action": action,
-            "job": {"filename": filename, "status": status, "job_id": job_id},
-        }
-    ])
-    assert svc._loop is not None
-    svc._loop.run_until_complete(asyncio.sleep(0.01))
-
-
-def test_a_late_entry_for_an_earlier_run_of_the_file_does_not_settle(
-    svc: AutoPipetteService,
-) -> None:
+def test_a_repeat_press_settles_from_its_own_print(svc: AutoPipetteService) -> None:
+    # The same file runs again: only print_stats after this start counts.
     svc._homing_invalidated = True
     svc.home(HomeArgs("all"))
-    (name,) = set(_started(svc))
-    _history(svc, "added", name, "in_progress", "00000A")
-
-    # The second press starts before the first one's finished entry lands.
     svc.home(HomeArgs("all"))
-    _history(svc, "finished", name, "completed", "00000A")
-
-    assert svc._pending_job is not None
-    assert svc._homing_invalidated is True
-
-    _history(svc, "added", name, "in_progress", "00000B")
-    _history(svc, "finished", name, "completed", "00000B")
+    (name,) = set(_started(svc))
+    _client(svc).queue_response({
+        "result": {"status": {"print_stats": {"state": "complete", "filename": name}}}
+    })
+    assert svc._loop is not None
+    svc._loop.run_until_complete(asyncio.sleep(0.05))
 
     assert svc._pending_job is None
     assert svc._homing_invalidated is False
-
-
-def test_reconnect_ignores_a_newest_entry_older_than_the_job(
-    svc: AutoPipetteService,
-) -> None:
-    svc._homing_invalidated = True
-    _history(svc, "finished", "tap_cache/x.gcode", "completed", "000010")
-    svc.home(HomeArgs("all"))
-    (name,) = _started(svc)
-    client = _client(svc)
-    client.queue_response({
-        "result": {
-            "jobs": [{"filename": name, "status": "completed", "job_id": "000010"}]
-        }
-    })
-
-    svc._settle_job_from_history()
-    assert svc._loop is not None
-    svc._loop.run_until_complete(asyncio.sleep(0.01))
-
-    assert svc._pending_job is not None
-    assert svc._homing_invalidated is True
-
-
-def test_connect_reads_the_newest_job_id_even_with_nothing_pending(
-    svc: AutoPipetteService,
-) -> None:
-    _client(svc).queue_response({
-        "result": {
-            "jobs": [{"filename": "a.gcode", "status": "completed", "job_id": "0000FF"}]
-        }
-    })
-
-    svc._settle_job_from_history()
-
-    assert svc._history_job_id == 0xFF
 
 
 # ---- pruning ---------------------------------------------------------------

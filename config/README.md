@@ -202,6 +202,9 @@ that file, not in the system file.
 - How many cached immediate-job files to keep in Moonraker's
   `gcodes/tap_cache/` (`immediate_job_cache_files`, optional, default 200;
   the seeded kiosk buttons and the job running aren't counted or deleted)
+- How often tapd asks Klipper how an immediate job is going
+  (`job_poll_first_ms`, default 100, doubling up to `job_poll_max_ms`,
+  default 1000; optional)
 
 #### `trigger_pins` -- optional aliases for Klipper outputs
 

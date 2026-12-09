@@ -51,6 +51,8 @@ class FakeMoonrakerState:
         self.refresh_count = 0
         #: Klipper's ``print_stats.message``, read with each state change.
         self.print_message = ""
+        #: The last ``!! `` gcode response since the job started.
+        self.gcode_error = ""
         #: Klipper's ``display_status.message`` (the last ``M117``).
         self.display_message = ""
         #: What Klipper's plate/plunger axis config reads as; "not
@@ -145,6 +147,10 @@ class FakeMoonrakerState:
         self.klippy_state, self.klippy_message = state, message
         if self._klippy_state_callback is not None:
             self._klippy_state_callback(state)
+
+    def clear_gcode_error(self) -> None:
+        """Forget the last ``!! `` response, as a new job starts."""
+        self.gcode_error = ""
 
     def load_tip_liquid_state(self) -> dict[str, Any]:
         """Return whatever a test assigned to ``stored_tip_liquid_state``."""
