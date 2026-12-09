@@ -149,9 +149,9 @@ _NO_PLATES_MSG = "No plates configured in Klipper (no _PLATE_CFG)."
 #: of its G-code so a repeated press reuses the file (issue #353).
 JOB_CACHE_DIR = "tap_cache"
 
-#: The kiosk Move page's step selector (``index.html``'s ``.step-btn``s, a
-#: test keeps them in step), in mm: the D-pad and plate jogs seeded on
-#: connect.
+#: Jog steps in mm, seeded on connect for the D-pad and plate jogs.
+#: They match the kiosk Move page's step buttons (``.step-btn`` in
+#: ``index.html``); a test keeps the two in step.
 KIOSK_JOG_STEPS_MM = (0.1, 1.0, 10.0)
 
 
