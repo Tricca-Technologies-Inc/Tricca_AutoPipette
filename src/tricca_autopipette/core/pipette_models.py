@@ -1037,6 +1037,10 @@ class SystemConfig(BaseModel):
         immediate_job_cache_files: How many cached immediate-job files
             (``tap_cache/`` on Moonraker, issue #353) to keep, besides the
             seeded kiosk buttons and the pending job; older ones are deleted.
+        job_poll_first_ms: How soon (ms) after an immediate job starts tapd
+            first asks Klipper's ``print_stats`` how it is doing (issue #356).
+        job_poll_max_ms: The poll interval doubles up to this (ms) while the
+            job runs.
 
     Example:
         >>> config = SystemConfig(
@@ -1102,6 +1106,17 @@ class SystemConfig(BaseModel):
             "Cached immediate-job files kept in Moonraker's tap_cache/, "
             "besides the seeded kiosk buttons and the pending job"
         ),
+    )
+    # Polling a pending immediate job's print_stats (issue #356)
+    job_poll_first_ms: int = Field(
+        default=100,
+        ge=1,
+        description="First print_stats poll after an immediate job starts (ms)",
+    )
+    job_poll_max_ms: int = Field(
+        default=1000,
+        ge=1,
+        description="Longest print_stats poll interval for an immediate job (ms)",
     )
 
 

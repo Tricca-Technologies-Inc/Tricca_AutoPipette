@@ -334,7 +334,11 @@ class JsonConfigManager:
             deck_grid=user_data.get("deck_grid"),
             **{
                 key: user_data[key]
-                for key in ("immediate_job_cache_files",)
+                for key in (
+                    "immediate_job_cache_files",
+                    "job_poll_first_ms",
+                    "job_poll_max_ms",
+                )
                 if key in user_data
             },
         )

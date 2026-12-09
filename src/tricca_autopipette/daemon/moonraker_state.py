@@ -628,6 +628,19 @@ class MoonrakerStateTracker:
         return self._print_message or self._gcode_error
 
     @property
+    def gcode_error(self) -> str:
+        """The last ``"!! "`` gcode response since :meth:`clear_gcode_error`."""
+        return self._gcode_error
+
+    def clear_gcode_error(self) -> None:
+        """Forget the last ``"!! "`` response: a new job is starting.
+
+        A short job's ``printing`` may never be pushed (issue #356), so the
+        service clears it before each immediate job starts.
+        """
+        self._gcode_error = ""
+
+    @property
     def display_message(self) -> str:
         """The last ``M117`` message (``display_status.message``)."""
         return self._display_message

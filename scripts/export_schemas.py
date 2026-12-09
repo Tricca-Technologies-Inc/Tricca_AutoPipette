@@ -279,6 +279,16 @@ def _system_schema(gantry: Schema, pipette: Schema, liquid: Schema) -> Schema:
                 "minimum": 1,
                 "description": "Cached immediate-job files kept on Moonraker",
             },
+            "job_poll_first_ms": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "First print_stats poll after an immediate job (ms)",
+            },
+            "job_poll_max_ms": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Longest print_stats poll interval (ms)",
+            },
         },
         "$defs": defs,
     }
