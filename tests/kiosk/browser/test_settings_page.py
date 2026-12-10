@@ -116,6 +116,10 @@ def test_pipette_and_gantry_values_are_shown_read_only(
     expect(value).to_be_visible()
     expect(value).to_contain_text("XY speed (mm/min)")
     expect(value).to_contain_text(f"{speed_xy['value']:g}")
+    # Issue #297: the travel height says what to pick.
+    expect(page.locator('#settingsGantry [data-key="travel_z"]')).to_contain_text(
+        "clears the tallest labware"
+    )
     for panel in ("#settingsPipette", "#settingsGantry"):
         controls = page.locator(f"{panel} input, {panel} select, {panel} button")
         expect(controls).to_have_count(0)

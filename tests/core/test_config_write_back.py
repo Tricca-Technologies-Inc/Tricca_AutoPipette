@@ -363,6 +363,17 @@ class TestHighRiskBounds:
         with pytest.raises(ValueError, match=r"plate_jog_speed = .* outside"):
             set_config_value("gantry", "default_gantry.json", "plate_jog_speed", value)
 
+    @pytest.mark.parametrize("value", [-1, 1001])
+    def test_the_travel_height_is_bounded(self, roots: Roots, value: float) -> None:
+        # A new key, so it also proves GantryKinematics defines it (issue #297).
+        with pytest.raises(ValueError, match="travel_z"):
+            set_config_value("gantry", "default_gantry.json", "travel_z", value)
+
+    def test_the_travel_height_stays_within_z_max(self, roots: Roots) -> None:
+        set_config_value("gantry", "default_gantry.json", "z_max", 100)
+        with pytest.raises(ValueError, match="travel_z"):
+            set_config_value("gantry", "default_gantry.json", "travel_z", 101)
+
     @pytest.mark.parametrize(
         ("category", "filename", "key", "value"),
         [

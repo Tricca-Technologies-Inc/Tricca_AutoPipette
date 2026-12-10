@@ -234,6 +234,12 @@ class AutoPipette:
         # Klipper's I2 descent interlock, as Klipper reports it (issue #309);
         # Klipper enforces it, this only names it in the G-code header.
         self.descent_check = True
+        # The XY travel height rule (issue #297); tapd applies it, this only
+        # names it in the G-code header.
+        self.xy_travel_height = True
+        # Raw Z the emitted G-code leaves the tip at, or None if unknown.
+        # Only read inside a batch, where live Z is out of date (issue #297).
+        self.z_now: float | None = None
         # Tips picked up per box; validate_protocol clears it and reads it.
         self.tips_taken: Counter[str] = Counter()
 
@@ -688,9 +694,7 @@ class AutoPipette:
         gc = self.gcode_commands
         if target_mm == plunger.position_mm:
             if z_move is not None:
-                self.gcode_buffers.add(
-                    gc.linear_move(z=z_move[1], feedrate=self.gantry.speed_z)
-                )
+                self._add_z_move(z_move[1], self.gantry.speed_z)
             return
         z = None
         feedrate = speed * 60
@@ -700,9 +704,12 @@ class AutoPipette:
             feedrate = round(min(self.gantry.speed_z, feedrate * ratio), 3)
             accel = round(min(self.gantry_accel, accel * ratio), 3)
         self.gcode_buffers.add(gc.set_velocity_limit(accel=accel))
-        self.gcode_buffers.add(
-            gc.linear_move(z=z, axes={plunger.letter: target_mm}, feedrate=feedrate)
-        )
+        if z is None:
+            self.gcode_buffers.add(
+                gc.linear_move(axes={plunger.letter: target_mm}, feedrate=feedrate)
+            )
+        else:
+            self._add_z_move(z, feedrate, {plunger.letter: target_mm})
         self.gcode_buffers.add(gc.set_velocity_limit(accel=self.gantry_accel))
         plunger.position_mm = target_mm
 
@@ -732,20 +739,38 @@ class AutoPipette:
         self.note_action(f"Moving {plate} to {pos:g} mm")
         self.gcode_buffers.add(self.gcode_commands.plate_move(plate, pos, speed=speed))
 
-    def raise_tip(self, z: float) -> None:
-        """Raise the tip to raw ``z`` before a plate move (owner decision D49).
+    def raise_tip(self, z: float, before: str = "a plate move") -> None:
+        """Raise the tip to raw ``z`` before a plate or XY move (D49, #297).
 
         Absolute mode first, so a ``G91`` left by a print Klipper aborted
         part-way can't turn this into a relative move.
 
         Args:
-            z: Target raw Z (mm; Z0 is fully raised), normally ``z_safe``.
+            z: Target raw Z (mm; Z0 is fully raised): ``z_safe`` or
+                ``travel_z``.
+            before: What the raise is for, for the log and G-code comment.
         """
-        self.note_action(f"Raising the tip to Z{z:g} before a plate move")
+        self.note_action(f"Raising the tip to Z{z:g} before {before}")
         self.set_coor_sys(CoordinateSystem.ABSOLUTE)
+        self._add_z_move(z, self.gantry.speed_z)
+
+    def _add_z_move(
+        self, z: float, feedrate: float, axes: dict[str, float] | None = None
+    ) -> None:
+        """Emit ``G1 Z`` (plus any extra ``axes``) and follow ``z_now``.
+
+        Args:
+            z: Z target, or offset in relative mode.
+            feedrate: Feedrate in mm/min.
+            axes: Extra axis letters to move in the same ``G1``.
+        """
         self.gcode_buffers.add(
-            self.gcode_commands.linear_move(z=z, feedrate=self.gantry.speed_z)
+            self.gcode_commands.linear_move(z=z, axes=axes, feedrate=feedrate)
         )
+        if self._coor_sys is CoordinateSystem.ABSOLUTE:
+            self.z_now = z
+        elif self.z_now is not None:
+            self.z_now += z
 
     def plates_out(self) -> None:
         """Move every plate drawer out with Klipper's ``PLATES_OUT`` (issue #143)."""
@@ -1036,9 +1061,7 @@ class AutoPipette:
                 self.gcode_commands.linear_move(x=x, y=y, feedrate=speed_xy)
             )
         if z is not None:
-            self.gcode_buffers.add(
-                self.gcode_commands.linear_move(z=z, feedrate=speed_z)
-            )
+            self._add_z_move(z, speed_z)
 
     def move_to_z(self, coordinate: Coordinate) -> None:
         """Move only in Z direction.
@@ -1052,9 +1075,7 @@ class AutoPipette:
         self._check_limits(z=coordinate.z)
         speed = self.gantry.speed_z
         self.logger.debug("G-code move: Z=%s (speed=%s)", coordinate.z, speed)
-        self.gcode_buffers.add(
-            self.gcode_commands.linear_move(z=coordinate.z, feedrate=speed)
-        )
+        self._add_z_move(coordinate.z, speed)
 
     def set_servo_angle(self, angle: float) -> None:
         """Set the tip ejection servo to a specific angle.
@@ -1205,6 +1226,7 @@ class AutoPipette:
                     self.location_manager.drawer_check,
                 ),
                 ("Z travel limit (z_max)", self.z_max_check),
+                ("XY travel height (xy_travel_height)", self.xy_travel_height),
             )
             if not on
         ]
@@ -1268,9 +1290,7 @@ class AutoPipette:
         # A shallow box can't be approached from further up than Z's travel.
         self.dip_z_down(loc_tip, max(self.gantry.z_min, depth - model.tip_press_mm))
         self._check_limits(z=depth)
-        self.gcode_buffers.add(
-            self.gcode_commands.linear_move(z=depth, feedrate=model.tip_press_feedrate)
-        )
+        self._add_z_move(depth, model.tip_press_feedrate)
         self.gcode_wait(model.tip_press_wait_ms)
         self.dip_z_return(loc_tip)
         self.state.tip_state = TipState.ATTACHED

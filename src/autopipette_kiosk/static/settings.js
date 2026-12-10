@@ -35,6 +35,7 @@
     accel_max: 'Max acceleration (mm/s²)', wait_dip_ms: 'Dip wait (ms)',
     x_min: 'X min (mm)', y_min: 'Y min (mm)', z_min: 'Z min (mm)',
     x_max: 'X max (mm)', y_max: 'Y max (mm)', z_max: 'Z max (mm)',
+    travel_z: 'XY travel height (mm Z)',
     // pipette syringe and servo
     max_volume_ul: 'Max volume (µL)', min_volume_ul: 'Min volume (µL)',
     capacity_margin_ul: 'Capacity margin (µL)', max_travel_mm: 'Plunger travel (mm)',
@@ -50,6 +51,12 @@
     viscosity_cP: 'Viscosity (cP)', density_g_ml: 'Density (g/mL)',
     prewet_cycles: 'Prewet cycles', prewet_vol_ul: 'Prewet volume (µL)',
     pre_air_gap_ul: 'Pre air gap (µL)', post_air_gap_ul: 'Post air gap (µL)',
+  };
+
+  // A field that needs more than its label, by its key's last segment.
+  const HELP = {
+    travel_z: 'Move and Go to raise the tip to this Z before moving in XY. ' +
+      '0 is home; larger is lower. Choose a value that clears the tallest labware.',
   };
 
   function labelFor(key) {
@@ -220,6 +227,8 @@
       value.className = 'settings-value';
       value.textContent = field.value === null ? '—' : field.value;
       row.append(fieldLabel(field, null), value);
+      const help = HELP[field.key.split('.').pop()];
+      if (help) row.appendChild(hint(help));
       el.body.appendChild(row);
     });
     return el;

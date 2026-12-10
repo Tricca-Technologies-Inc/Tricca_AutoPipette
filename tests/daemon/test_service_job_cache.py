@@ -150,7 +150,7 @@ def test_no_local_temp_file_is_left(svc: AutoPipetteService) -> None:
 def test_no_client_still_just_logs(service: AutoPipetteService) -> None:
     cast("FakeMoonrakerState", service.moonraker_state).set_homed(True)
 
-    assert service.move_rel(_rel(x=1.0)).ok
+    assert service.move_rel(_rel(z=1.0)).ok
 
 
 # ---- settling a job whose file was run before (#187, #356) ----------------

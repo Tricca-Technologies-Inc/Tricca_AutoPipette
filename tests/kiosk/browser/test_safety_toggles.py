@@ -81,3 +81,20 @@ def test_descent_check_row_follows_klipper(
     expect(row).to_contain_text("Descent interlock (I2): on")
     expect(row.get_by_role("button", name="Turn off")).to_be_visible()
     expect(pill).to_be_hidden()
+
+
+def test_xy_travel_height_has_a_row(
+    page: Page,
+    live_kiosk_server: LiveKioskServer,
+    live_control_plane: LiveControlPlane,
+) -> None:
+    # Issue #297: the fourth safety, off from tap, shows in the kiosk.
+    page.goto(live_kiosk_server.url)
+    open_page(page, "settings")
+    row = page.locator('#settingsSafety [data-safety="xy_travel_height"]')
+    expect(row).to_contain_text("XY travel height: on")
+
+    live_control_plane.service.set_safety("xy_travel_height", enabled=False)
+
+    expect(row).to_contain_text("XY travel height: OFF")
+    expect(page.locator("#safetyPill")).to_be_visible()

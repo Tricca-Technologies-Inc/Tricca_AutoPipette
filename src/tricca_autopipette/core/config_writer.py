@@ -297,6 +297,8 @@ HIGH_RISK_BOUNDS: dict[tuple[type[BaseModel], str], tuple[float, float]] = {
     (GantryKinematics, "x_max"): (0, 1000),
     (GantryKinematics, "y_max"): (0, 1000),
     (GantryKinematics, "z_max"): (0, 1000),
+    # Also at most z_max when that is set (GantryKinematics' own check).
+    (GantryKinematics, "travel_z"): (0, 1000),
     # A nozzle beside the reference one: a few cm, never across the deck.
     (DeckOffset, "x"): (-100, 100),
     (DeckOffset, "y"): (-100, 100),

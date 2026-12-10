@@ -264,6 +264,7 @@ const App = (() => {
   // descent_check is Klipper's I2 interlock; its state is what Klipper reports.
   const SAFETY_LABELS = {
     descent_check: 'Descent interlock (I2)', drawer_check: 'Drawer-stop check', z_max: 'Z travel limit (z_max)',
+    xy_travel_height: 'XY travel height',
   };
 
   function renderSafetyBanner() {
