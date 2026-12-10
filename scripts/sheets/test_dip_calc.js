@@ -180,3 +180,75 @@ console.log('ok');
   assert.strictEqual(m.parseSettingsValues_(undefined).offsetY, 0);
   console.log('ok p1000 y/z offsets');
 }
+
+// ---- pipette files from the pipettes tab
+{
+  const hdr = ['setting', 'nick_p100', 'nick_p1000', 'notes'];
+  const base = [
+    ['name', 'P100_Vertical', 'P1000_Vertical', ''],
+    ['syringe.max_travel_mm', 68, 68, ''],
+    ['syringe.lead_mm', 8, 8, ''],
+    ['syringe.speed_aspirate', 100, 100, ''],
+  ];
+  const build = rows => m.buildPipettes_([hdr].concat(rows));
+
+  let r = build(base.concat([
+    ['syringe.calibration_volumes', '9.6, 7.5, 9.4', '', 'list'],
+    ['syringe.calibration_mm', '28.5; 28.5; 28.5', '', ''],
+    ['syringe.motor_orientation', -1, '', ''],
+    ['syringe.wait_aspirate_ms', 200, '', ''],
+    ['servo.angle_eject', 130, '', ''],
+    ['deck_offset.x', '', 36.7, ''],
+    ['tipbox', 'tipbox, tipbox2', 'tipbox_1000', ''],
+    ['compatible_tips', '100µL_standard', '', ''],
+    ['location_suffix', '', '_p1000', ''],
+  ]));
+  assert.deepStrictEqual(r.errors, [], r.errors.join('|'));
+  assert.deepStrictEqual(r.files.map(f => f.fileName), ['nick_p100.json', 'nick_p1000.json']);
+  const a = JSON.parse(r.files[0].json);
+  assert.strictEqual(a.name, 'P100_Vertical');
+  assert.strictEqual(a.syringe.max_travel_mm, 68);
+  assert.deepStrictEqual(a.syringe.calibration_volumes, [9.6, 7.5, 9.4]);
+  assert.deepStrictEqual(a.syringe.calibration_mm, [28.5, 28.5, 28.5]);
+  assert.strictEqual(a.syringe.motor_orientation, -1);
+  assert.strictEqual(a.servo.angle_eject, 130);
+  assert.deepStrictEqual(a.tipbox, ['tipbox', 'tipbox2']);
+  assert.deepStrictEqual(a.compatible_tips, ['100µL_standard']);
+  assert.strictEqual(a.deck_offset, undefined);          // blank = left out, the model default applies
+  assert.strictEqual(a.location_suffix, undefined);
+  assert.ok(Object.keys(a)[0] === 'name' && Object.keys(a).indexOf('syringe') < Object.keys(a).indexOf('servo'));
+  const b = JSON.parse(r.files[1].json);
+  assert.strictEqual(b.tipbox, 'tipbox_1000');            // one box stays a plain string
+  assert.deepStrictEqual(b.deck_offset, { x: 36.7 });
+  assert.strictEqual(b.location_suffix, '_p1000');
+  assert.deepStrictEqual(b.servo, {});                    // servo is required, all its fields have defaults
+  assert.strictEqual(b.syringe.calibration_volumes, undefined);
+
+  // a column named with .json already, and a fully blank column is skipped
+  r = m.buildPipettes_([['setting', 'x.json', 'empty', 'notes'], ['name', 'X', '', ''],
+    ['syringe.max_travel_mm', 10, '', ''], ['syringe.lead_mm', 2, '', '']]);
+  assert.deepStrictEqual(r.files.map(f => f.fileName), ['x.json']);
+
+  const errs = rows => build(rows).errors.join('|');
+  assert.ok(/nozle|unknown setting/i.test(errs(base.concat([['syringe.nozle', 1, '', '']]))));
+  assert.ok(/speed_aspirate.*number/.test(errs([['name', 'P', 'P', ''], ['syringe.max_travel_mm', 68, 68, ''],
+    ['syringe.lead_mm', 8, 8, ''], ['syringe.speed_aspirate', 'fast', '', '']])));
+  assert.ok(/wait_aspirate_ms.*whole number/.test(errs(base.concat([['syringe.wait_aspirate_ms', 1.5, '', '']]))));
+  assert.ok(/motor_orientation/.test(errs(base.concat([['syringe.motor_orientation', 2, '', '']]))));
+  assert.ok(/design_type/.test(errs(base.concat([['design_type', 'sideways', '', '']]))));
+  assert.ok(/max_travel_mm/.test(errs([['name', 'P', 'P', ''], ['syringe.lead_mm', 8, 8, '']])));
+  assert.ok(/name/.test(errs([['syringe.max_travel_mm', 68, 68, ''], ['syringe.lead_mm', 8, 8, '']])));
+  assert.ok(/calibration/.test(errs(base.concat([['syringe.calibration_volumes', '1, 2, 3', '', ''],
+    ['syringe.calibration_mm', '1, 2', '', '']]))));
+  assert.ok(/calibration/.test(errs(base.concat([['syringe.calibration_volumes', '1, 2', '', '']]))));  // only one of the pair
+  assert.ok(/twice|duplicate/i.test(errs(base.concat([['name', 'Z', '', '']]))));
+  assert.ok(/headers/.test(m.buildPipettes_([['a', 'b'], ['name', 'x']]).errors.join('|')));
+  assert.ok(/no pipette/i.test(m.buildPipettes_([hdr]).errors.join('|')));
+  assert.ok(m.buildPipettes_([hdr].concat([['name', 'P', '', ''], ['syringe.max_travel_mm', 68, '', ''],
+    ['syringe.lead_mm', 20, '', '']])).warnings.some(w => /lead_mm/.test(w)));
+  // a sheet formula result (number) and a text number both work
+  assert.strictEqual(JSON.parse(build(base.concat([['deck_offset.y', '1.5', '', '']])).files[0].json).deck_offset.y, 1.5);
+  assert.ok(build(base).warnings.some(w => /calibration/.test(w)));
+  assert.ok(!build(base.concat([['syringe.calibration_volumes', '1, 2', '', ''], ['syringe.calibration_mm', '1, 2', '', '']])).warnings.some(w => /nick_p100: no calibration/.test(w)));
+  console.log('ok pipettes');
+}

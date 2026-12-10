@@ -48,6 +48,12 @@
  * on that drawer, to absorb nozzle-spacing and drawer-scale error. Only the
  * stops a twin uses are added to the file's drawers block.
  *
+ * Pipette files. A "pipettes" tab (row 1: setting | one column per pipette file | notes)
+ * lists one setting per row as a dotted key, e.g. syringe.lead_mm or deck_offset.x. The
+ * column header is the file name (nick_p100 -> nick_p100.json). Blank cells are left out so
+ * the model default applies. "Export pipette files" writes whole files, so the calibration
+ * curve (syringe.calibration_volumes / calibration_mm, comma-separated) lives in the sheet too.
+ *
  * Install: Extensions > Apps Script, paste this file in, save, reload the
  * sheet. A "Nick Config" menu appears.
  */
@@ -59,6 +65,10 @@ const CONFIG = {
   // Optional tab of global settings (setting | value | notes). The underscore
   // keeps it out of the exported locations files.
   SETTINGS_SHEET: '_settings',
+  // One row per pipette setting, one column per pipette file (see buildPipettes_).
+  PIPETTE_SHEET: 'pipettes',
+  // Subfolder of EXPORT_FOLDER for pipette files (config/pipettes/ on the machine).
+  PIPETTE_FOLDER: 'pipettes',
   // What a stage row inherits from its slot when the row leaves it blank.
   SLOT_FIELDS: ['x', 'y', 'z', 'drawer', 'stop', 'plate_file', 'rim_z'],
   // Inherited fields where a different value in the row gets a warning
@@ -68,7 +78,7 @@ const CONFIG = {
   // Subfolder of EXPORT_FOLDER for plate type files (config/plates/ in the repo).
   PLATE_FOLDER: 'plates',
   // Tabs that are never exported as a locations file.
-  SKIP_TABS: ['drawers', 'plate_types', 'rack_slots'],
+  SKIP_TABS: ['drawers', 'plate_types', 'rack_slots', 'pipettes'],
   // Columns kept in the sheet for people but left out of the JSON.
   IGNORED_COLUMNS: ['notes'],
   // Inputs to the dip calculation: read from the sheet, never written to the JSON.
@@ -130,6 +140,7 @@ function onOpen() {
     .addItem('Export this tab', 'exportActiveTab')
     .addItem('Export all tabs', 'exportAllTabs')
     .addItem('Export plate types', 'exportPlateTypes')
+    .addItem('Export pipette files', 'exportPipettes')
     .addSeparator()
     .addItem('Check this tab (no export)', 'checkActiveTab')
     .addToUi();
@@ -166,6 +177,24 @@ function exportPlateTypes() {
     `These go in config/plates/ in the repo.`, lines, result.warnings);
 }
 
+function exportPipettes() {
+  const values = tabValues_(CONFIG.PIPETTE_SHEET);
+  const result = buildPipettes_(values || []);
+  if (result.errors.length) {
+    result.json = result.files.map(f => `// ${f.fileName}\n${f.json}`).join('\n');
+    showReport_(CONFIG.PIPETTE_SHEET, result, null);
+    return;
+  }
+  const lines = result.files.map(f => {
+    const file = writeToDrive_(f.fileName, f.json, CONFIG.PIPETTE_FOLDER);
+    return `<li><a href="${file.getUrl()}" target="_blank">${esc_(f.fileName)}</a></li>`;
+  });
+  showList_('Pipette files exported',
+    `${result.files.length} files in "${esc_(CONFIG.EXPORT_FOLDER)}/${esc_(CONFIG.PIPETTE_FOLDER)}". ` +
+    `These go in config/pipettes/ on the machine. They replace the whole file, so the calibration ` +
+    `curve rows on the pipettes tab must be filled in.`, lines, result.warnings);
+}
+
 function exportAllTabs() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const lines = [];
@@ -200,6 +229,13 @@ function checkActiveTab() {
   const sheet = SpreadsheetApp.getActiveSheet();
   if (sheet.getName() === CONFIG.SLOT_SHEET) {
     const result = checkSlots_(sheet.getDataRange().getValues(), drawerValues_(), plateTypeValues_());
+    showReport_(sheet.getName(), result, null);
+    return;
+  }
+  if (sheet.getName() === CONFIG.PIPETTE_SHEET) {
+    const result = buildPipettes_(sheet.getDataRange().getValues());
+    result.json = result.files.map(f => `// ${f.fileName}\n${f.json}`).join('\n');
+    result.count = result.files.length;
     showReport_(sheet.getName(), result, null);
     return;
   }
@@ -699,6 +735,153 @@ function parseSettingsValues_(values) {
   return out;
 }
 
+// What a pipette file may hold, in output order: [key, type]. Types: str, num, int,
+// enum:<a|b> (numbers or text), nlist (numbers), slist (text), tipbox (one name or a list).
+const PIPETTE_FIELDS = [
+  ['name', 'str'], ['manufacturer', 'str'], ['description', 'str'], ['design_type', 'enum:vertical|horizontal'],
+  ['syringe.syringe_model', 'str'], ['syringe.stepper_name', 'str'], ['syringe.motor_orientation', 'enum:1|-1'],
+  ['syringe.max_volume_ul', 'num'], ['syringe.min_volume_ul', 'num'], ['syringe.capacity_margin_ul', 'num'],
+  ['syringe.max_travel_mm', 'num'], ['syringe.lead_mm', 'num'],
+  ['syringe.calibration_volumes', 'nlist'], ['syringe.calibration_mm', 'nlist'],
+  ['syringe.speed_aspirate', 'num'], ['syringe.speed_dispense', 'num'], ['syringe.speed_home', 'num'],
+  ['syringe.accel_home', 'num'], ['syringe.accel_move', 'num'],
+  ['syringe.wait_aspirate_ms', 'int'], ['syringe.wait_dispense_ms', 'int'],
+  ['syringe.prewet_cycles', 'int'], ['syringe.prewet_vol_ul', 'num'], ['syringe.prewet_raise_mm', 'num'],
+  ['syringe.pre_air_gap_ul', 'num'], ['syringe.post_air_gap_ul', 'num'], ['syringe.min_pre_air_gap_ul', 'num'],
+  ['syringe.air_gap_rise_mm', 'num'],
+  ['servo.name', 'str'], ['servo.angle_retract', 'int'], ['servo.angle_eject', 'int'], ['servo.wait_ms', 'int'],
+  ['tip_press_mm', 'num'], ['tip_press_feedrate', 'num'], ['tip_press_wait_ms', 'int'], ['dispense_hover_mm', 'num'],
+  ['compatible_tips', 'slist'],
+  ['deck_offset.x', 'num'], ['deck_offset.y', 'num'], ['deck_offset.z', 'num'],
+  ['tipbox', 'tipbox'], ['location_suffix', 'str'],
+];
+
+function isBlank_(v) { return v === '' || v === null || v === undefined; }
+
+/**
+ * Turn the pipettes tab into pipette files. Row 1: "setting", then one column per
+ * pipette file (the header is the file name), then an optional "notes" column. Each
+ * row is a dotted key (syringe.lead_mm); a blank cell leaves that key out so the
+ * model default applies. Lists are separated by commas or semicolons.
+ * Pure, so it can be tested with Node. Returns {files: [{fileName, json}], errors, warnings}.
+ */
+function buildPipettes_(values) {
+  const errors = [];
+  const warnings = [];
+  const files = [];
+  const header = (values[0] || []).map(h => String(h).trim());
+  const lower = header.map(h => h.toLowerCase());
+  const sc = lower.indexOf('setting');
+  const cols = [];
+  header.forEach((h, c) => {
+    if (c !== sc && h && lower[c] !== 'notes') cols.push(c);
+  });
+  if (sc === -1 || cols.length === 0) {
+    errors.push('row 1 needs the headers "setting" and one column per pipette file (e.g. nick_p100).');
+    return { files, errors, warnings };
+  }
+  const types = {};
+  PIPETTE_FIELDS.forEach(f => { types[f[0]] = f[1]; });
+  const rowOf = {};
+  const rows = [];
+  for (let r = 1; r < values.length; r++) {
+    const key = cell_(values[r], sc);
+    if (!key) continue;
+    if (!(key in types)) {
+      errors.push(`row ${r + 1}: unknown setting "${key}".`);
+      continue;
+    }
+    if (key in rowOf) {
+      errors.push(`row ${r + 1}: "${key}" is listed twice (also row ${rowOf[key]}).`);
+      continue;
+    }
+    rowOf[key] = r + 1;
+    rows.push({ key, r });
+  }
+
+  cols.forEach(c => {
+    const fileStem = header[c].replace(/\.json$/i, '');
+    const fileName = fileStem + '.json';
+    const out = {};
+    const flat = {};
+    let any = false;
+    rows.forEach(({ key, r }) => {
+      const raw = values[r][c];
+      if (isBlank_(raw) || (typeof raw === 'string' && raw.trim() === '')) return;
+      any = true;
+      const where = `row ${r + 1}: ${key} in ${fileStem}`;
+      const type = types[key];
+      const text = String(raw).trim();
+      let v;
+      if (type === 'str') {
+        v = text;
+      } else if (type === 'num' || type === 'int') {
+        const n = typeof raw === 'number' ? raw : Number(text);
+        if (!isFinite(n)) { errors.push(`${where} must be a number (got "${raw}").`); return; }
+        if (type === 'int' && Math.floor(n) !== n) { errors.push(`${where} must be a whole number (got ${n}).`); return; }
+        v = n;
+      } else if (type.indexOf('enum:') === 0) {
+        const opts = type.slice(5).split('|');
+        if (opts.indexOf(text) === -1) { errors.push(`${where} must be ${opts.join(' or ')} (got "${raw}").`); return; }
+        v = isFinite(Number(text)) ? Number(text) : text;
+      } else {
+        const parts = text.split(/[,;]/).map(x => x.trim()).filter(x => x !== '');
+        if (type === 'nlist') {
+          v = parts.map(Number);
+          if (v.some(n => !isFinite(n))) { errors.push(`${where} must be a list of numbers (got "${raw}").`); return; }
+        } else if (type === 'tipbox') {
+          v = parts.length === 1 ? parts[0] : parts;
+        } else {
+          v = parts;
+        }
+      }
+      flat[key] = v;
+    });
+    if (!any) return;
+
+    const need = k => { if (flat[k] === undefined) errors.push(`${fileStem}: ${k} is required.`); };
+    need('name'); need('syringe.max_travel_mm'); need('syringe.lead_mm');
+    const cv = flat['syringe.calibration_volumes'];
+    const cm = flat['syringe.calibration_mm'];
+    if ((cv === undefined) !== (cm === undefined)) {
+      errors.push(`${fileStem}: the calibration curve needs both calibration_volumes and calibration_mm.`);
+    } else if (cv !== undefined && (cv.length !== cm.length || cv.length < 2)) {
+      errors.push(`${fileStem}: calibration_volumes (${cv.length} values) and calibration_mm (${cm.length}) ` +
+        `must have the same number of values, at least 2.`);
+    }
+    if (cv === undefined && cm === undefined) {
+      warnings.push(`${fileStem}: no calibration curve. The exported file replaces the one on the machine, ` +
+        `so its current curve would be lost. Fill in calibration_volumes and calibration_mm first.`);
+    }
+    const lead = flat['syringe.lead_mm'];
+    if (lead !== undefined && (lead < 1 || lead > 8)) {
+      warnings.push(`${fileStem}: lead_mm ${lead} is outside 1 to 8 mm, the range set_config accepts.`);
+    }
+
+    PIPETTE_FIELDS.forEach(([key]) => {
+      if (flat[key] === undefined) return;
+      const parts = key.split('.');
+      if (parts.length === 1) out[key] = flat[key];
+      else {
+        if (!out[parts[0]]) out[parts[0]] = {};
+        out[parts[0]][parts[1]] = flat[key];
+      }
+    });
+    // Reorder so syringe and servo sit in model order even when only some keys are set.
+    if (!out.syringe) out.syringe = {};
+    if (!out.servo) out.servo = {};
+    const ordered = {};
+    ['name', 'manufacturer', 'description', 'design_type', 'syringe', 'servo', 'tip_press_mm',
+      'tip_press_feedrate', 'tip_press_wait_ms', 'dispense_hover_mm', 'compatible_tips', 'deck_offset',
+      'tipbox', 'location_suffix'].forEach(k => { if (out[k] !== undefined) ordered[k] = out[k]; });
+    files.push({ fileName, json: JSON.stringify(ordered, null, 2) + '\n' });
+  });
+  if (files.length === 0 && errors.length === 0) {
+    errors.push('No pipette column has any values.');
+  }
+  return { files, errors, warnings };
+}
+
 function parseDrawerValues_(values) {
   const drawers = {};
   const errors = [];
@@ -850,5 +1033,5 @@ function esc_(s) {
 
 // Lets the pure functions be tested with Node; ignored by Apps Script.
 if (typeof module !== 'undefined') {
-  module.exports = { buildLocations_, buildPlateTypes_, parseDrawerValues_, parseSlots_, checkSlots_, parseSettingsValues_ };
+  module.exports = { buildLocations_, buildPlateTypes_, parseDrawerValues_, parseSlots_, checkSlots_, parseSettingsValues_, buildPipettes_ };
 }
