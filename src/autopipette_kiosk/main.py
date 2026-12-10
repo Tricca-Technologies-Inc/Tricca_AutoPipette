@@ -500,7 +500,7 @@ async def list_protocols() -> list[Protocol]:
     Raises:
         HTTPException: 503 if the control daemon isn't connected, or 500 if
             dispatch fails.
-    """  # ruff: ignore[docstring-missing-exception]
+    """  # ruff: ignore[undocumented-raised-exception]
     if _control_client is None:
         raise HTTPException(status_code=503, detail="Control daemon not connected")
 
@@ -533,7 +533,7 @@ async def run_protocol(req: RunRequest) -> RunStatus:
             the kiosk hides, 409 if a run is
             already active, 503 if the control daemon isn't connected, or
             500 for any other dispatch failure.
-    """  # ruff: ignore[docstring-missing-exception]
+    """  # ruff: ignore[undocumented-raised-exception]
     _require_kiosk_protocol(req.filename)
 
     if _control_client is None:
@@ -582,7 +582,7 @@ async def validate_protocol(req: ValidateRequest) -> CommandResultResponse:
             protocols root or is in a folder the kiosk hides, 503 if the
             control daemon isn't connected, or 500 for any other dispatch
             failure.
-    """  # ruff: ignore[docstring-extraneous-exception]
+    """  # ruff: ignore[extraneous-docstring-exception]
     _require_kiosk_protocol(req.filename)
 
     return await _dispatch_control_request(_control_requests.run_validate(req.filename))
@@ -607,7 +607,7 @@ async def home_pipette() -> RunStatus:
     Raises:
         HTTPException: 503 if the control daemon isn't connected, 409 while a
             protocol run is active, or 500 if dispatch itself fails.
-    """  # ruff: ignore[docstring-missing-exception]
+    """  # ruff: ignore[undocumented-raised-exception]
     if _control_client is None:
         raise HTTPException(status_code=503, detail="Control daemon not connected")
 
@@ -673,7 +673,7 @@ async def move(req: MoveRequest) -> MoveResult:
     Raises:
         HTTPException: 503 if the control daemon isn't connected, 409 if
             not homed, or 500 for any other dispatch failure.
-    """  # ruff: ignore[docstring-missing-exception]
+    """  # ruff: ignore[undocumented-raised-exception]
     if _control_client is None:
         raise HTTPException(status_code=503, detail="Control daemon not connected")
 
@@ -702,7 +702,7 @@ async def move_loc(req: MoveLocRequest) -> MoveResult:
             if only one of `req.row`/`req.col` is given for a plate
             location or `req.well` isn't a well of it, or 500 for any other
             dispatch failure.
-    """  # ruff: ignore[docstring-missing-exception]
+    """  # ruff: ignore[undocumented-raised-exception]
     if _control_client is None:
         raise HTTPException(status_code=503, detail="Control daemon not connected")
 
@@ -737,7 +737,7 @@ async def move_rel(req: MoveRelRequest) -> MoveResult:
     Raises:
         HTTPException: 503 if the control daemon isn't connected, 409 if
             not homed, or 500 for any other dispatch failure.
-    """  # ruff: ignore[docstring-missing-exception]
+    """  # ruff: ignore[undocumented-raised-exception]
     if _control_client is None:
         raise HTTPException(status_code=503, detail="Control daemon not connected")
 
@@ -768,7 +768,7 @@ async def _send_move(request: dict[str, Any]) -> MoveResult:
         HTTPException: 503 if the control daemon isn't connected, the
             daemon error's status (see `_translate_daemon_error`), or 500 for
             any other dispatch failure.
-    """  # ruff: ignore[docstring-missing-exception]
+    """  # ruff: ignore[undocumented-raised-exception]
     if _control_client is None:
         raise HTTPException(status_code=503, detail="Control daemon not connected")
     try:
@@ -860,7 +860,7 @@ async def _run_control(request: dict[str, Any]) -> RunStatus:
     Raises:
         HTTPException: 503 if the control daemon isn't connected, or the
             daemon error's status (see `_translate_daemon_error`).
-    """  # ruff: ignore[docstring-missing-exception]
+    """  # ruff: ignore[undocumented-raised-exception]
     if _control_client is None:
         raise HTTPException(status_code=503, detail="Control daemon not connected")
     try:
@@ -968,7 +968,7 @@ async def _dispatch_control_request(
         HTTPException: 503 if the control daemon isn't connected; for a
             raised daemon exception, `_translate_daemon_error`'s status (409
             not homed, 404 unknown location, 400 bad value); 500 otherwise.
-    """  # ruff: ignore[docstring-missing-exception]
+    """  # ruff: ignore[undocumented-raised-exception]
     if _control_client is None:
         raise HTTPException(status_code=503, detail="Control daemon not connected")
 

@@ -521,7 +521,7 @@ class LocationManager:
 
             >>> # Get specific well (row 1, col 1 = B2)
             >>> well_b2 = manager.get_coordinate("plate_a", row=1, col=1)
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         if name not in self.locations:
             raise NotALocationError(name)
         self.check_drawer(name)
@@ -848,7 +848,7 @@ class LocationManager:
             >>> manager = LocationManager()
             >>> manager.load_from_json()  # loads default_locations.json
             >>> manager.load_from_json("default_locations.json")  # adds to the deck
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         locations_data = self._read_locations_file(filename)
         self.apply_locations_data(locations_data, source=filename, replace=replace)
 
@@ -885,7 +885,7 @@ class LocationManager:
         Example:
             >>> LocationManager().reload_source("deck.json")
             False
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         live = {name for name, src in self._sources.items() if src == filename}
         live_drawers = {n for n, d in self.drawers.items() if d.source == filename}
         if not live and not live_drawers:
@@ -942,7 +942,7 @@ class LocationManager:
             ...     "standard_deck.json",
             ...     "assay_a.json",
             ... ])  # doctest: +SKIP
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         parsed = [(name, self._read_locations_file(name)) for name in filenames]
 
         if replace:
@@ -977,7 +977,7 @@ class LocationManager:
             ...     "standard_deck.json",
             ...     {"coordinates": [{"name": "home", "x": 0, "y": 0, "z": 0}]},
             ... ])  # doctest: +SKIP
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         # Resolve everything up front so the commit below cannot fail halfway.
         # Entry types are already validated by `LocationsConfig`, so a
         # non-string here is an inline payload.
@@ -1418,7 +1418,7 @@ class LocationManager:
 
         Raises:
             ValueError: If geometry, traversal order, or mask is invalid.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         well = Well(
             coor=Coordinate(x=plate_def["x"], y=plate_def["y"], z=plate_def["z"]),
             dip_top=float(plate_def.get("dip_top", 0)),

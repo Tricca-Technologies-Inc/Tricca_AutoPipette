@@ -76,7 +76,7 @@ def axis_or_stay(text: str) -> float | None:
     Example:
         >>> axis_or_stay("222"), axis_or_stay("-")
         (222.0, None)
-    """  # ruff: ignore[docstring-extraneous-exception]
+    """  # ruff: ignore[extraneous-docstring-exception]
     return None if text == "-" else finite_float(text)
 
 

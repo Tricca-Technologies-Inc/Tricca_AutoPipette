@@ -169,7 +169,7 @@ class TipBoxManager:
 
         Raises:
             NotALocationError: If no tipbox is registered under that name.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         self._require(name)
         if enabled:
             self.disabled.discard(name)
@@ -250,7 +250,7 @@ class TipBoxManager:
             ``name, box, coor, index = manager.next_tip()`` returns the
             supplying box's name, the box itself (for its dip distance),
             the tip's coordinate, and its flat well index.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         if not self.boxes:
             raise NoTipboxError()
 
@@ -295,7 +295,7 @@ class TipBoxManager:
 
         Raises:
             NotALocationError: If no tipbox is registered under that name.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         box = self._require(name)
         box.mark_used(index)
         return box
@@ -336,7 +336,7 @@ class TipBoxManager:
         Example:
             ``manager.reset_tips("tipbox_a")`` marks that one box full
             again after it was physically reloaded.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         self._require(name).reset_tips()
         logger.info("Reset tipbox %r to full", name)
 
@@ -370,7 +370,7 @@ class TipBoxManager:
         Example:
             ``manager.set_consumed("tipbox_a", {0, 1, 2})`` declares that
             positions 0, 1, and 2 of that box no longer hold a tip.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         box = self._require(name)
         total = len(box.wells)
 
@@ -565,7 +565,7 @@ class TipBoxManager:
             ``manager.describe("tipbox_a")["remaining"]`` gives that box's
             remaining tip count, e.g. ``84`` for a 96-tip box with 12
             positions already drawn.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         box = self._require(name)
         next_index = box.peek_tip()
 

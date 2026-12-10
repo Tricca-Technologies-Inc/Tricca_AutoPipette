@@ -72,7 +72,7 @@ def _read_ref(category: str, ref: str) -> dict[str, Any]:
     Raises:
         FileNotFoundError: If no such file exists in either root.
         ValueError: If the file isn't a JSON object.
-    """  # ruff: ignore[docstring-extraneous-exception]
+    """  # ruff: ignore[extraneous-docstring-exception]
     path = LocalConfigRoots.resolve(category, _ref_filename(ref))
     data: object = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
@@ -198,7 +198,7 @@ class JsonConfigManager:
             >>> # config/liquids/ defaults from the shared repo
             >>> print(config.system_name)
             AutoPipette
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         user_path = DefaultPaths.DIR_LOCAL_SYSTEM / filename
 
         if user_path.exists():
@@ -251,7 +251,7 @@ class JsonConfigManager:
             ...     "x.json", {"system_name": "Rig"}
             ... ).system_name  # doctest: +SKIP
             'Rig'
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         return self._build_system_config(self._resolve_extends(filename, dict(data)))
 
     def _build_system_config(self, user_data: dict[str, Any]) -> SystemConfig:
@@ -267,7 +267,7 @@ class JsonConfigManager:
             ValueError: If the pipette reference is unknown or data is invalid.
             FileNotFoundError: If a gantry or liquids file reference doesn't
                 exist.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         # 1. Load defaults
         default_gantry = self._load_default_gantry()
         default_pipettes = self._load_default_pipettes()
@@ -368,7 +368,7 @@ class JsonConfigManager:
             FileNotFoundError: If the file or any parent doesn't exist.
             ValueError: If any file is invalid JSON, ``extends`` is not a
                 string, or the chain is cyclic or too deep.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         return self._resolve_extends(filename, self._read_system_file(filename))
 
     def _resolve_extends(self, filename: str, data: dict[str, Any]) -> dict[str, Any]:
@@ -385,7 +385,7 @@ class JsonConfigManager:
             FileNotFoundError: If any parent doesn't exist.
             ValueError: If ``extends`` is not a string, or the chain is cyclic
                 or too deep.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         parent_ref = data.pop(KEY_EXTENDS, None)
         if parent_ref is None:
             return data
@@ -784,7 +784,7 @@ class JsonConfigManager:
             >>> _ = manager.load_system_config()
             >>> manager.reload().system_name
             'AutoPipette'
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         previous = self.system_config
         try:
             self.system_config = self._build_system_config(
