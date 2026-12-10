@@ -81,7 +81,7 @@ def set_config_value(
         ...     "liquids", "water.json", "density_g_ml", 1.0
         ... )  # doctest: +SKIP
         PosixPath('/home/me/.config/tricca-autopipette/liquids/water.json')
-    """  # ruff: ignore[docstring-extraneous-exception]
+    """  # ruff: ignore[extraneous-docstring-exception]
     return set_config_values(category, filename, {key_path: value}, lead_mm)
 
 
@@ -175,7 +175,7 @@ def _set_at_path(data: dict[str, Any], key_path: str, value: object) -> bool:
     Raises:
         ValueError: If an intermediate segment doesn't exist, or a segment
             can't index its container.
-    """  # ruff: ignore[docstring-missing-exception]
+    """  # ruff: ignore[undocumented-raised-exception]
     *parents, leaf = key_path.split(".")
     node: object = data
     try:

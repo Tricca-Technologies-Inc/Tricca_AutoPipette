@@ -226,7 +226,7 @@ class FakeWebSocketClient:
 
         Raises:
             KeyError: If no handler was registered for `method`.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         self._handlers[method](params)
 
     def on_connect(self, callback: Callable[[], None]) -> None:

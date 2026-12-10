@@ -176,7 +176,7 @@ class PlateParams(SmartDefaultModel):
             None is handled here rather than relying on `SmartDefaultModel`,
             since both are "before" validators and their relative order is an
             implementation detail of pydantic.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         if v is None:
             return TraversalOrder()
         return coerce_traversal_order(v)
@@ -219,7 +219,7 @@ class Plate(ABC):
         Raises:
             ValueError: If the mask excludes every well, leaving the plate with
                 nothing to visit.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         self.start_coor = plate_params.well_template.coor
         self.well_template = plate_params.well_template
         self.num_row = plate_params.num_row
@@ -858,7 +858,7 @@ class TipBox(PlateArray):
 
         Raises:
             ValueError: If the mask excludes every well (see Plate.__init__).
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         super().__init__(plate_params.model_copy(update={"on_exhaust": "error"}))
         self.slots: list[TipSlotState] = [TipSlotState.AVAILABLE] * len(self.wells)
 

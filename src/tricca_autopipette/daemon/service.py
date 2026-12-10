@@ -887,7 +887,7 @@ class AutoPipetteService:
         Raises:
             FileNotFoundError: If a referenced locations file doesn't exist.
             ValueError: If a locations source is invalid.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         if system_config.locations.is_empty():
             location_manager.load_from_json(
                 DefaultFilenames.CONFIG_LOCATIONS, replace=replace
@@ -1556,7 +1556,7 @@ class AutoPipetteService:
                 position outside the plate's travel, a bad speed, or (with
                 ``rel``) a bad offset or an unknown current position.
             NotHomedError: Z or the plate isn't homed.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         plate = self._plate(args.plate)
         speed = args.speed
         if args.rel:
@@ -1596,7 +1596,7 @@ class AutoPipetteService:
         Raises:
             ValueError: No plates configured.
             NotHomedError: Z or any plate isn't homed.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         names = [p.name for p in self.axis_config.plates]
         if not names:
             raise ValueError(_NO_PLATES_MSG)
@@ -1683,7 +1683,7 @@ class AutoPipetteService:
         Raises:
             NotHomedError: If the pipette is not homed.
             ValueError: If no axis is given.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         if args.x is None and args.y is None and args.z is None:
             raise ValueError(
                 "move needs at least one axis ('-' leaves one where it is)"
@@ -1723,7 +1723,7 @@ class AutoPipetteService:
             ValueError: If only one of row/col is given for a plate location,
                 a well is given with row/col or for a coordinate, or the
                 well is outside the plate.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         autopipette = self._autopipette
         row, col = args.row, args.col
         if args.well is not None:
@@ -1770,7 +1770,7 @@ class AutoPipetteService:
             NotHomedError: If the pipette is not homed (checked before the
                 all-zero-offset no-op case, unlike the pre-Phase-3 behavior --
                 see ``require_homed``'s docstring).
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         # Exact sentinel check, not an arithmetic result: args.x/y/z are the
         # literal user-supplied offsets (default 0.0 when omitted), and an
         # isclose() tolerance would silently swallow a genuinely tiny
@@ -1843,7 +1843,7 @@ class AutoPipetteService:
                 soft no-tip/non-positive-volume no-op cases -- see
                 ``require_homed``'s docstring).
             NotALocationError: If ``args.source`` is not a defined location.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         autopipette = self._autopipette
 
         if autopipette.state.tip_state != TipState.ATTACHED:
@@ -1892,7 +1892,7 @@ class AutoPipetteService:
             ValueError: If ``--splits`` is malformed or names a bad well.
             NoWasteContainerError: If liquid will be left for the waste and
                 there is no waste container.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         autopipette = self._autopipette
 
         if not autopipette.state.has_liquid:
@@ -1960,7 +1960,7 @@ class AutoPipetteService:
                 deck -- see ``AutoPipette.resolve_splits``.
             VolumeCapacityError: If the requested volume exceeds usable
                 syringe capacity.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         if args.vol_ul <= 0:
             return CommandResult(ok=False, message="Volume must be greater than zero.")
 
@@ -2051,7 +2051,7 @@ class AutoPipetteService:
             NotHomedError: If the pipette is not homed.
             NoTipboxError: If no tipbox is configured.
             TipAlreadyOnError: If a tip is already attached.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         autopipette = self._autopipette
         autopipette.next_tip()
         self.output_gcode(autopipette.get_gcode())
@@ -2069,7 +2069,7 @@ class AutoPipetteService:
 
         Raises:
             NotHomedError: If the pipette is not homed.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         autopipette = self._autopipette
         if autopipette.state.tip_state != TipState.ATTACHED:
             return CommandResult(
@@ -2099,7 +2099,7 @@ class AutoPipetteService:
         Raises:
             NotHomedError: If the pipette is not homed.
             NoWasteContainerError: If no waste container is configured.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         autopipette = self._autopipette
         if autopipette.state.tip_state != TipState.ATTACHED:
             return CommandResult(
@@ -2131,7 +2131,7 @@ class AutoPipetteService:
                 a container nor a known origin slot to fall back to.
             NoTipOriginError: If ``--tip_end return`` and the old tip's
                 origin slot is unknown.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         autopipette = self._autopipette
         if autopipette.state.tip_state == TipState.ATTACHED:
             autopipette.finish_tip(args.tip_end if args else "waste")
@@ -2164,7 +2164,7 @@ class AutoPipetteService:
 
         Raises:
             ValueError: If ``liquid_name`` is not a loaded liquid profile.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         autopipette = self._autopipette
         autopipette.switch_liquid(liquid_name)
         liquid = autopipette.system_config.liquids[liquid_name]
@@ -2195,7 +2195,7 @@ class AutoPipetteService:
         Raises:
             FileNotFoundError: If the file doesn't exist.
             ValueError: If the file's contents are an invalid liquid profile.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         liquid = self._autopipette.config_manager.load_liquid(filename)
         # Reloading the active liquid's profile must reach the syringe params.
         self._autopipette.apply_config()
@@ -2310,7 +2310,7 @@ class AutoPipetteService:
         Raises:
             FileNotFoundError: If the file is missing.
             ValueError: If the file is invalid.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         manager = self._autopipette.config_manager
         self._apply_config_change(lambda: manager.load_pipette(filename))
         name = self._autopipette.pipette_model.name
@@ -2428,7 +2428,7 @@ class AutoPipetteService:
         Raises:
             TypeError: If the plate factory produces a type mismatched with
                 ``args.plate_type`` (see ``LocationManager.set_plate``).
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         well = Well(
             coor=Coordinate(x=args.x, y=args.y, z=args.z),
             dip_top=args.dip_top,
@@ -2715,7 +2715,7 @@ class AutoPipetteService:
         Note:
             A failed load leaves the existing deck untouched -- the file is
             fully parsed before anything is applied.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         location_manager = self._autopipette.location_manager
         location_manager.load_from_json(args.filename, replace=args.replace)
         coords = location_manager.get_coordinate_names()
@@ -3199,7 +3199,7 @@ class AutoPipetteService:
             RuntimeError: If there is no WebSocket client.
             Exception: Whatever ``WebSocketClient.upload_gcode_file``'s
                 future raises (e.g. ``WebSocketClient.UploadError``).
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         if self.client is None:
             raise RuntimeError(
                 "WebSocket client not initialized. Cannot upload G-code."
@@ -3220,7 +3220,7 @@ class AutoPipetteService:
         Raises:
             RuntimeError: If there is no WebSocket client.
             Exception: Whatever the upload raises.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         server_path = self.upload_gcode(file_name, file_path)
         return CommandResult(
             ok=True, message=f"Upload successful. Server path: {server_path}"
@@ -3244,7 +3244,7 @@ class AutoPipetteService:
             RuntimeError: If there is no WebSocket client.
             Exception: Whatever the upload or the ``printer.print.start``
                 RPC raises.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         server_path = self.upload_gcode(filename, file_path)
         self.client.send_jsonrpc(self.mrr.printer_print_start(filename))  # type: ignore[union-attr]
         if delete_file:
@@ -3293,7 +3293,7 @@ class AutoPipetteService:
             "no client" -- appropriate for their direct, explicit callers
             (e.g. the ``upload``/``ws.upload`` diagnostic command), where a
             silent no-op would be a confusing surprise instead.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         if self.gcode_manager.is_batch_mode:
             self.gcode_manager.add_gcode(gcode)
             if on_complete is not None:
@@ -3353,7 +3353,7 @@ class AutoPipetteService:
             OSError: If the local temp file can't be written.
             Exception: Whatever the metadata check (other than "not found")
                 or the upload raises.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         if self.client is None:
             raise RuntimeError("WebSocket client not initialized.")
         try:
@@ -3555,7 +3555,7 @@ class AutoPipetteService:
         Raises:
             RuntimeError: If there is no connected WebSocket client.
             TimeoutError: If the ping times out.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         if self.client is None or not self.client.is_connected():
             raise RuntimeError(_NOT_CONNECTED_MSG)
         start = time.monotonic()
@@ -3591,7 +3591,7 @@ class AutoPipetteService:
         Raises:
             RuntimeError: If there is no connected WebSocket client.
             TimeoutError: If the request times out.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         if self.client is None or not self.client.is_connected():
             raise RuntimeError(_NOT_CONNECTED_MSG)
         request = self.mrr.printer_query_endstops_status()
@@ -3633,7 +3633,7 @@ class AutoPipetteService:
                 live system can't actually run in this state, but a
                 caller inspecting an unusual pipette config could still
                 hit it here).
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         autopipette = self._autopipette
         name = liquid_name or autopipette.active_liquid
 
@@ -3686,7 +3686,7 @@ class AutoPipetteService:
         Raises:
             RuntimeError: If there is no connected WebSocket client.
             TimeoutError: If the request times out.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         if self.client is None or not self.client.is_connected():
             raise RuntimeError(_NOT_CONNECTED_MSG)
         request = self.mrr.gen_request(method, params)
@@ -3929,7 +3929,7 @@ class AutoPipetteService:
 
         Raises:
             NotHomedError: If the pipette is not homed.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         ap = self._autopipette
 
         def refuse(message: str) -> CommandResult:
@@ -3994,7 +3994,7 @@ class AutoPipetteService:
 
         Raises:
             NotHomedError: If the pipette is not homed.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         session = self._calibration_turn("dispense")
         if isinstance(session, CommandResult):
             return session
@@ -4697,7 +4697,7 @@ class AutoPipetteService:
             FileNotFoundError: If the file doesn't exist in the shared or
                 local protocols directory.
             ValueError: If the file can't be decoded as UTF-8.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         proto_path = LocalConfigRoots.resolve("protocols", filename)
         try:
             return proto_path.read_text(encoding="utf-8-sig").splitlines()
@@ -4737,7 +4737,7 @@ class AutoPipetteService:
                 of the protocol (and rolled back, same as above). An
                 exception raised by the upload itself is a runtime failure
                 and is not rolled back.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         lines = self._read_protocol_lines(filename)
 
         commands = [
@@ -4909,7 +4909,7 @@ class AutoPipetteService:
             ValueError: If the line can't be tokenized, or a recognized
                 command's arguments fail to parse.
             Exception: Whatever the underlying service method raises.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         tokens = self._tokenize_protocol_line(line)
         if tokens is None:
             return CommandResult(ok=True, message="")
@@ -4965,7 +4965,7 @@ class AutoPipetteService:
         Raises:
             FileNotFoundError: If the protocol file does not exist.
             Exception: Whatever a dispatched line's service method raises.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         try:
             LocalConfigRoots.resolve("protocols", filename)
         except FileNotFoundError as e:
@@ -5021,7 +5021,7 @@ class AutoPipetteService:
         Raises:
             FileNotFoundError: If the protocol file does not exist.
             ValueError: If the file can't be decoded as UTF-8.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         lines = self._read_protocol_lines(filename)
 
         findings: list[dict[str, Any]] = []
@@ -5224,7 +5224,7 @@ class AutoPipetteService:
 
         Raises:
             RuntimeError: If there is no connected WebSocket client.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         self._send_moonraker_control(self.mrr.printer_emergency_stop())
         return CommandResult(
             ok=True,
@@ -5245,7 +5245,7 @@ class AutoPipetteService:
 
         Raises:
             RuntimeError: If there is no connected WebSocket client.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         self._send_moonraker_control(self.mrr.printer_firmware_restart())
         return CommandResult(
             ok=True,
@@ -5260,7 +5260,7 @@ class AutoPipetteService:
 
         Raises:
             RuntimeError: If there is no connected WebSocket client.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         self._send_moonraker_control(self.mrr.printer_print_pause())
         return CommandResult(ok=True, message="Protocol paused.")
 
@@ -5272,7 +5272,7 @@ class AutoPipetteService:
 
         Raises:
             RuntimeError: If there is no connected WebSocket client.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         self._send_moonraker_control(self.mrr.printer_print_resume())
         return CommandResult(ok=True, message="Protocol resumed.")
 
@@ -5284,7 +5284,7 @@ class AutoPipetteService:
 
         Raises:
             RuntimeError: If there is no connected WebSocket client.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         self._send_moonraker_control(self.mrr.printer_print_cancel())
         return CommandResult(ok=True, message="Protocol canceled.")
 

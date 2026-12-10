@@ -359,7 +359,7 @@ class ControlServer:
             RunAlreadyActiveError: If ``run.start`` is called while a run is
                 already active.
             FileNotFoundError: If ``run.start`` names a missing protocol.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         spec = _RPC_DISPATCH.get(method) if method is not None else None
         if spec is not None:
             if spec.args_cls is None:

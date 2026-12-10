@@ -921,7 +921,7 @@ class AutoPipette:
             DrawerNotAtStopError: If the drawer is undefined, misconfigured,
                 has no such stop, or is at an unknown position (e.g. not
                 homed), since no move can be planned from there.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         needed = self.location_manager.drawer_move_needed(name)
         if needed is None:
             return
@@ -992,7 +992,7 @@ class AutoPipette:
 
         Raises:
             ValueError: If an absolute target is outside the gantry's limits.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         self.move_axes(x=coordinate.x, y=coordinate.y, z=coordinate.z, jog=jog)
 
     def move_axes(
@@ -1015,7 +1015,7 @@ class AutoPipette:
 
         Raises:
             ValueError: If an absolute target is outside the gantry's limits.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         self._check_limits(x=x, y=y, z=z)
         gantry = self.gantry
         speed_xy = gantry.jog_speed_xy if jog else gantry.speed_xy
@@ -1045,7 +1045,7 @@ class AutoPipette:
 
         Raises:
             ValueError: If an absolute Z target is outside the gantry's limits.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         self._check_limits(z=coordinate.z)
         speed = self.gantry.speed_z
         self.logger.debug("G-code move: Z=%s (speed=%s)", coordinate.z, speed)
@@ -1227,7 +1227,7 @@ class AutoPipette:
             OutOfTipsError: If every tried tipbox is exhausted. Reload the
                 boxes and run ``reset_tips`` rather than reusing a tip.
             TipAlreadyOnError: If a tip is already attached.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         if self.state.tip_state == TipState.ATTACHED:
             raise TipAlreadyOnError()
         # Checked on the box that will supply the tip, before a slot is taken.
@@ -1365,7 +1365,7 @@ class AutoPipette:
         Raises:
             NoTipOriginError: If the tip's origin was never recorded.
             NotALocationError: If its tipbox has since been unloaded.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         if self.state.tip_origin is None:
             raise NoTipOriginError()
         name, index = self.state.tip_origin
@@ -1395,7 +1395,7 @@ class AutoPipette:
         Raises:
             NoWasteContainerError: See `dispose_tip`.
             NoTipOriginError: See `return_tip`.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         if tip_end == "waste":
             self.dispose_tip()
         elif tip_end == "return":
@@ -1785,7 +1785,7 @@ class AutoPipette:
             VolumeCapacityError: If ``volume`` alone exceeds usable syringe
                 capacity.
             NotALocationError: If ``source`` is not a defined location.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         rise = (
             self.syringe.air_gap_rise_mm if air_gap_rise_mm is None else air_gap_rise_mm
         )
@@ -2166,7 +2166,7 @@ class AutoPipette:
 
             >>> # Large volume (automatically chunked)
             >>> pipette.pipette(vol_ul=500, source="a", dest="b")  # doctest: +SKIP
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         if vol_ul < 0:
             raise ValueError(f"Invalid volume: {vol_ul}μL. Volume must be positive.")
         # Refuse before the tip pickup, not partway through the transfer, what
@@ -2278,7 +2278,7 @@ class AutoPipette:
             VolumeCapacityError: If `vol_ul` exceeds usable syringe capacity.
             NotALocationError: If a split's destination is not a defined
                 location.
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         if not splits:
             raise ValueError("No splits given.")
 
@@ -2382,7 +2382,7 @@ class AutoPipette:
             ...     source="reservoir",
             ...     splits=parse_splits_spec("plate_a:12@A1;plate_b:8@C3"),
             ... )
-        """  # ruff: ignore[docstring-extraneous-exception]
+        """  # ruff: ignore[extraneous-docstring-exception]
         if vol_ul <= 0:
             raise ValueError(f"Invalid volume: {vol_ul}μL. Volume must be positive.")
 
