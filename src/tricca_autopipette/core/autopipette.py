@@ -1190,14 +1190,17 @@ class AutoPipette:
 
         Returns:
             List of commented G-code lines describing the configuration,
-            plus a ``; SAFETY OFF: <name>`` line per safety turned off
-            (issue #309).
+            plus a ``; SAFETY OFF: <what it is> (<name>)`` line per safety
+            turned off (issue #309).
         """
         off = [
-            f"; SAFETY OFF: {name}\n"
-            for name, on in (
-                ("drawer_check", self.location_manager.drawer_check),
-                ("z_max", self.z_max_check),
+            f"; SAFETY OFF: {label}\n"
+            for label, on in (
+                (
+                    "Drawer-stop check (drawer_check)",
+                    self.location_manager.drawer_check,
+                ),
+                ("Z travel limit (z_max)", self.z_max_check),
             )
             if not on
         ]

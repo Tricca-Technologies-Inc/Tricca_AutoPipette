@@ -138,7 +138,7 @@ class TestToggling:
         assert "SAFETY OFF" not in header()
         svc.set_safety("drawer_check", enabled=False)
 
-        assert "; SAFETY OFF: drawer_check" in header()
+        assert "; SAFETY OFF: Drawer-stop check (drawer_check)" in header()
 
     def test_refused_while_a_run_is_active(self, svc: AutoPipetteService) -> None:
         svc._current = RunStatus(status="running")
