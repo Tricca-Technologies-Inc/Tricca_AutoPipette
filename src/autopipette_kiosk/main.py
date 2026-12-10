@@ -112,6 +112,8 @@ class RunStatus(BaseModel):
     klippy_message: str = ""
     # The tapd safeties turned off (issue #309); the header warns while any is.
     safeties_off: list[str] = []
+    # Those that can't be toggled: Klipper's descent_check without its variable.
+    safeties_unavailable: list[str] = []
 
 
 class CommandRequest(BaseModel):
@@ -1452,6 +1454,7 @@ def _on_run_status_notification(params: Any) -> None:  # ruff:ignore[any-type]
         klippy_state=notification.get("klippy_state"),
         klippy_message=notification.get("klippy_message") or "",
         safeties_off=notification.get("safeties_off") or [],
+        safeties_unavailable=notification.get("safeties_unavailable") or [],
     )
     if _main_loop is not None:
         asyncio.run_coroutine_threadsafe(_broadcast_status(), _main_loop)

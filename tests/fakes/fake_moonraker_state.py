@@ -66,6 +66,20 @@ class FakeMoonrakerState:
         self.positions: dict[str, float] = {}
         #: Live output states ``output_value`` reports, by name (issue #348).
         self.output_values: dict[str, float] = {}
+        #: Klipper's ``_SAFETY.descent_check`` (issue #309); None = a Klipper
+        #: without the variable, like one whose plate-macros.cfg predates it.
+        self.descent_check: bool | None = None
+        self._descent_check_callback: Callable[[bool | None], None] | None = None
+
+    def on_descent_check_change(self, callback: Callable[[bool | None], None]) -> None:
+        """Record the descent-check callback ``connect()`` registers."""
+        self._descent_check_callback = callback
+
+    def set_descent_check(self, value: bool | None) -> None:
+        """Change Klipper's I2 switch and fire the callback, as a push would."""
+        self.descent_check = value
+        if self._descent_check_callback is not None:
+            self._descent_check_callback(value)
 
     def output_value(self, name: str) -> float | None:
         """Report ``output_values[name]``, None if the test set none.

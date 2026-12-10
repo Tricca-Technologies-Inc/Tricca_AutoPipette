@@ -231,6 +231,9 @@ class AutoPipette:
         # The z_max travel bound (issue #309): tapd turns it off at runtime
         # for maintenance; the other limits stay on.
         self.z_max_check = True
+        # Klipper's I2 descent interlock, as Klipper reports it (issue #309);
+        # Klipper enforces it, this only names it in the G-code header.
+        self.descent_check = True
         # Tips picked up per box; validate_protocol clears it and reads it.
         self.tips_taken: Counter[str] = Counter()
 
@@ -1196,6 +1199,7 @@ class AutoPipette:
         off = [
             f"; SAFETY OFF: {label}\n"
             for label, on in (
+                ("Descent interlock I2 (descent_check)", self.descent_check),
                 (
                     "Drawer-stop check (drawer_check)",
                     self.location_manager.drawer_check,

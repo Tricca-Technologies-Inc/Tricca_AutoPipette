@@ -69,6 +69,7 @@ class TestStart:
             "virtual_sdcard",
             "gcode_macro _PLATE_STATE",
             "gcode_macro _PIPETTE_STATE",
+            "gcode_macro _SAFETY",
             "stepper_enable",
             "gcode_move",
         }
@@ -278,6 +279,66 @@ class TestExtraAxisHomedState:
 
         assert tracker.axis_position("V") == pytest.approx(350.0)
         assert tracker.axis_position("U") is None
+
+
+class TestDescentCheck:
+    """Issue #309: Klipper's I2 switch, ``_SAFETY.descent_check``, read live."""
+
+    def test_unknown_until_klipper_reports_it(
+        self, fake_websocket_client: FakeWebSocketClient
+    ) -> None:
+        tracker = _tracker(fake_websocket_client)
+        tracker.start()
+
+        assert tracker.descent_check is None
+
+    def test_follows_pushes_and_calls_back_on_each_change(
+        self, fake_websocket_client: FakeWebSocketClient
+    ) -> None:
+        tracker = _tracker(fake_websocket_client)
+        tracker.start()
+        seen: list[bool | None] = []
+        tracker.on_descent_check_change(seen.append)
+
+        _push(fake_websocket_client, {SAFETY: {"descent_check": True}})
+        _push(fake_websocket_client, {SAFETY: {"descent_check": False}})
+        _push(fake_websocket_client, {"toolhead": {"homed_axes": "xyz"}})
+
+        assert tracker.descent_check is False
+        assert seen == [True, False]
+
+    def test_off_stays_off_while_klippy_is_shut_down(
+        self, fake_websocket_client: FakeWebSocketClient
+    ) -> None:
+        # A shutdown keeps Klipper's macro variables; only a restart resets
+        # them, so "off" must not read as anything else in between.
+        tracker = _tracker(fake_websocket_client)
+        tracker.start()
+        _push(fake_websocket_client, {SAFETY: {"descent_check": False}})
+
+        fake_websocket_client.trigger_notification("notify_klippy_shutdown", None)
+
+        assert tracker.descent_check is False
+
+    def test_a_klipper_restart_reads_the_fresh_value(
+        self, fake_websocket_client: FakeWebSocketClient
+    ) -> None:
+        tracker = _tracker(fake_websocket_client)
+        tracker.start()
+        _push(fake_websocket_client, {SAFETY: {"descent_check": False}})
+        seen: list[bool | None] = []
+        tracker.on_descent_check_change(seen.append)
+        fake_websocket_client.queue_response({
+            "result": {"status": {SAFETY: {"descent_check": True}}}
+        })
+
+        fake_websocket_client.trigger_notification("notify_klippy_ready", None)
+
+        assert tracker.descent_check is True
+        assert seen == [None, True]
+
+
+SAFETY = "gcode_macro _SAFETY"
 
 
 class TestStatusUpdateNotifications:

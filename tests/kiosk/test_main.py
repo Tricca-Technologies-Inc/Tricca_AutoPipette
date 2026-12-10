@@ -951,6 +951,7 @@ class TestStatusEndpoint:
             "klippy_state": "ready",  # seeded from tapd on connect (issue #269)
             "klippy_message": "",
             "safeties_off": [],
+            "safeties_unavailable": ["descent_check"],  # the fake Klipper lacks it
         }
 
     def test_reflects_the_real_status_after_a_run_starts(
@@ -982,6 +983,7 @@ class TestWebSocketStatusBroadcast:
             "klippy_state": "ready",  # seeded from tapd on connect (issue #269)
             "klippy_message": "",
             "safeties_off": [],
+            "safeties_unavailable": ["descent_check"],  # the fake Klipper lacks it
             "toolhead": {"position": None, "homed_axes": None},
             "plate_axes": {"positions": {}, "homed": {}},
             "outputs": {},

@@ -375,18 +375,21 @@
     }
   }
 
-  function renderSafeties(offNames) {
+  // Unavailable (Klipper without the descent_check variable, issue #309):
+  // no button, since there is nothing to switch.
+  function renderSafeties(offNames, unavailable) {
     for (const [name, { label, text, off, on }] of Object.entries(safetyRows)) {
       const isOff = offNames.includes(name);
-      text.textContent = `${label}: ${isOff ? 'OFF' : 'on'}`;
+      const na = !isOff && unavailable.includes(name);
+      text.textContent = `${label}: ${na ? 'unavailable' : isOff ? 'OFF' : 'on'}`;
       // Stays hidden while its "Turn off?" confirm is showing.
-      off.hidden = isOff || !!off.nextElementSibling?.classList.contains('confirm-group');
+      off.hidden = na || isOff || !!off.nextElementSibling?.classList.contains('confirm-group');
       on.hidden = !isOff;
     }
   }
 
   App.onStatus(data => {
-    renderSafeties(data.safeties_off || []);
+    renderSafeties(data.safeties_off || [], data.safeties_unavailable || []);
     locked = !!data.config_locked;
     applyLock();
     document.getElementById('settingsHomeBanner').classList.toggle('active', !!data.homing_invalidated);

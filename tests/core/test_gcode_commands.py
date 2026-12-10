@@ -253,3 +253,19 @@ class TestSensors:
         assert gc.query_adc("thermistor", pullup=4700) == (
             "QUERY_ADC NAME=thermistor PULLUP=4700\n"
         )
+
+
+class TestSetGcodeVariable:
+    def test_value_is_a_python_literal(self) -> None:
+        # Klipper parses VALUE with ast.literal_eval, so a bool stays a bool
+        # (issue #309's _SAFETY switch), not the 1/0 other builders send.
+        assert gc.set_gcode_variable("_SAFETY", "descent_check", False) == (
+            "SET_GCODE_VARIABLE MACRO=_SAFETY VARIABLE=descent_check VALUE=False\n"
+        )
+        assert gc.set_gcode_variable("_SAFETY", "descent_check", True) == (
+            "SET_GCODE_VARIABLE MACRO=_SAFETY VARIABLE=descent_check VALUE=True\n"
+        )
+
+    def test_rejects_a_name_that_would_break_the_line(self) -> None:
+        with pytest.raises(ValueError, match="one line"):
+            gc.set_gcode_variable("_SAFETY\nG28", "descent_check", True)

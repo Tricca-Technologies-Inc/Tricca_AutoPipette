@@ -1,18 +1,21 @@
-"""Runtime safety toggles: the z_max bound and the drawer-stop check (#309)."""
+"""Runtime safety toggles (#309): z_max, the drawer-stop check, Klipper's I2."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fakes.fake_moonraker_state import FakeMoonrakerState
+from fakes.fake_websocket_client import FakeWebSocketClient
 
 from tricca_autopipette.commands.tap_cmd_parsers import MoveArgs, MoveLocArgs
 from tricca_autopipette.core.pipette_constants import DefaultPaths
 from tricca_autopipette.core.pipette_exceptions import DrawerNotAtStopError
+from tricca_autopipette.daemon.moonraker_state import AxisConfig, PlateAxis
 from tricca_autopipette.daemon.service import (
     AutoPipetteService,
     RunStatus,
@@ -102,6 +105,7 @@ class TestToggling:
         result = svc.set_safety("descent", enabled=False)
 
         assert not result.ok
+        assert "descent_check" in result.message
         assert "drawer_check" in result.message
         assert "z_max" in result.message
 
@@ -179,3 +183,140 @@ class TestRuns:
         # And still off afterwards.
         deep_move(svc)
         move_to_sample(svc)
+
+
+PLATES = AxisConfig(plates=(PlateAxis("plate1", "U", 0.0, 350.0, (0.0, 350.0)),))
+SET_OFF = "SET_GCODE_VARIABLE MACRO=_SAFETY VARIABLE=descent_check VALUE=False\n"
+SET_ON = "SET_GCODE_VARIABLE MACRO=_SAFETY VARIABLE=descent_check VALUE=True\n"
+
+
+def klipper(svc: AutoPipetteService) -> FakeMoonrakerState:
+    state = svc.moonraker_state
+    assert isinstance(state, FakeMoonrakerState)
+    return state
+
+
+@pytest.fixture
+def i2(svc: AutoPipetteService) -> Iterator[AutoPipetteService]:
+    """Connected to a Klipper with plates and the ``_SAFETY`` variable, on.
+
+    Yields:
+        The connected service.
+    """
+    svc.client = FakeWebSocketClient()  # type: ignore[assignment]
+    state = klipper(svc)
+    state.axis_config = PLATES  # type: ignore[misc]
+    svc.connect()
+    # After connecting, so the startup script's job isn't polled.
+    svc._loop = asyncio.new_event_loop()
+    state.descent_check = True
+    yield svc
+    svc._loop.close()
+
+
+def scripts(svc: AutoPipetteService) -> list[str]:
+    client = svc.client
+    assert isinstance(client, FakeWebSocketClient)
+    return [
+        r["params"]["script"]
+        for r in client.sent_requests
+        if r["method"] == "printer.gcode.script"
+    ]
+
+
+def klipper_reports(svc: AutoPipetteService, value: bool | None) -> None:
+    """Klipper pushes a new ``descent_check``; let the loop apply it."""
+    klipper(svc).set_descent_check(value)
+    assert svc._loop is not None
+    svc._loop.run_until_complete(asyncio.sleep(0.01))
+
+
+class TestDescentCheck:
+    def test_off_and_on_set_klippers_variable(self, i2: AutoPipetteService) -> None:
+        assert i2.set_safety("descent_check", enabled=False).ok
+        assert i2.set_safety("descent_check", enabled=True).ok
+
+        assert scripts(i2) == [SET_OFF, SET_ON]
+
+    def test_state_is_what_klipper_reports(self, i2: AutoPipetteService) -> None:
+        i2.set_safety("descent_check", enabled=False)
+        # Not off until Klipper says so.
+        assert i2.status_dict()["safeties_off"] == []
+
+        klipper_reports(i2, False)
+        assert i2.status_dict()["safeties_off"] == ["descent_check"]
+
+        # A FIRMWARE_RESTART puts it back on with no tapd request.
+        klipper_reports(i2, True)
+        assert i2.status_dict()["safeties_off"] == []
+
+    def test_each_klipper_change_is_pushed(self, i2: AutoPipetteService) -> None:
+        pushes: list[list[str]] = []
+        i2.set_broadcast_callback(lambda _m, p: pushes.append(p["safeties_off"]))
+
+        klipper_reports(i2, False)
+        klipper_reports(i2, True)
+
+        assert pushes == [["descent_check"], []]
+
+    def test_unavailable_without_klippers_variable(
+        self, i2: AutoPipetteService
+    ) -> None:
+        klipper(i2).descent_check = None
+
+        result = i2.set_safety("descent_check", enabled=False)
+
+        assert not result.ok
+        assert "plate-macros.cfg" in result.message
+        assert scripts(i2) == []
+        status = i2.status_dict()
+        assert status["safeties_off"] == []
+        assert status["safeties_unavailable"] == ["descent_check"]
+
+    def test_unavailable_without_plates(self, i2: AutoPipetteService) -> None:
+        klipper(i2).axis_config = AxisConfig()  # type: ignore[misc]
+
+        result = i2.set_safety("descent_check", enabled=False)
+
+        assert not result.ok
+        assert scripts(i2) == []
+
+    def test_available_when_klipper_has_it(self, i2: AutoPipetteService) -> None:
+        assert i2.status_dict()["safeties_unavailable"] == []
+
+    def test_a_klipper_refusal_is_reported(self, i2: AutoPipetteService) -> None:
+        client = i2.client
+        assert isinstance(client, FakeWebSocketClient)
+        client.queue_response({"error": {"code": 400, "message": "Unknown macro"}})
+
+        result = i2.set_safety("descent_check", enabled=False)
+
+        assert not result.ok
+        assert "Unknown macro" in result.message
+
+    def test_refused_while_a_run_is_active(self, i2: AutoPipetteService) -> None:
+        i2._current = RunStatus(status="running")
+
+        result = i2.set_safety("descent_check", enabled=False)
+
+        assert result.data == {"reason": "run_active"}
+        assert scripts(i2) == []
+
+    def test_start_run_refused_while_klipper_reports_it_off(
+        self, i2: AutoPipetteService
+    ) -> None:
+        klipper_reports(i2, False)
+
+        async def _go() -> None:
+            with pytest.raises(SafetyOffError, match="descent_check"):
+                await i2.start_run("anything.pipette")
+
+        assert i2._loop is not None
+        i2._loop.run_until_complete(_go())
+
+    def test_gcode_header_says_it_is_off(self, i2: AutoPipetteService) -> None:
+        klipper_reports(i2, False)
+
+        header = "".join(i2._autopipette.get_header())
+
+        assert "; SAFETY OFF: Descent interlock I2 (descent_check)" in header

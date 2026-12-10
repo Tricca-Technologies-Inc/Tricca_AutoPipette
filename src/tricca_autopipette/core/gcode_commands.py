@@ -433,6 +433,33 @@ class GCodeCommands:
             "SET_PIN", PIN=_config_name(pin), VALUE=value, CYCLE_TIME=cycle_time
         )
 
+    def set_gcode_variable(
+        self, macro: str, variable: str, value: bool | float
+    ) -> GCode:
+        r"""Build ``SET_GCODE_VARIABLE``: set a ``[gcode_macro]`` variable.
+
+        Klipper parses ``VALUE`` as a Python literal, so a bool renders as
+        ``True``/``False`` and stays a bool, unlike other builders' ``1``/``0``.
+
+        Args:
+            macro: The ``[gcode_macro <name>]`` config name.
+            variable: The variable, without its ``variable_`` prefix.
+            value: The new value.
+
+        Returns:
+            ``SET_GCODE_VARIABLE MACRO=<macro> VARIABLE=<variable> VALUE=<value>``.
+
+        Example:
+            >>> GCodeCommands().set_gcode_variable("_SAFETY", "descent_check", False)
+            'SET_GCODE_VARIABLE MACRO=_SAFETY VARIABLE=descent_check VALUE=False\n'
+        """
+        return _line(
+            "SET_GCODE_VARIABLE",
+            MACRO=_config_name(macro),
+            VARIABLE=_config_name(variable),
+            VALUE=repr(value),
+        )
+
     def set_pin_template(
         self,
         pin: str,
