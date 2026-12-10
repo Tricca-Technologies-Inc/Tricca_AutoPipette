@@ -3306,7 +3306,9 @@ class AutoPipetteService:
         if self.client is None:
             raise RuntimeError("WebSocket client not initialized.")
         try:
-            response = self.client.send_jsonrpc(self.mrr.server_files_metadata(name))
+            response = self.client.send_jsonrpc(
+                self.mrr.server_files_metadata(name), expect_error=True
+            )
             if as_dict(response.get("result")):
                 return False
         except JsonRpcError:
