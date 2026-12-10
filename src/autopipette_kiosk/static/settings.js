@@ -343,7 +343,50 @@
     document.getElementById('settingsLockBanner').classList.toggle('active', locked);
   }
 
+  // ── safeties (issue #309): off asks first, on doesn't ─────────────────
+  const safetyRows = {};
+  for (const [name, label] of Object.entries(App.SAFETY_LABELS)) {
+    const row = document.createElement('div');
+    row.className = 'display-row';
+    row.dataset.safety = name;
+    const text = document.createElement('span');
+    const off = document.createElement('button');
+    off.className = 'btn btn-secondary';
+    off.textContent = 'Turn off';
+    const on = document.createElement('button');
+    on.className = 'btn btn-primary';
+    on.textContent = 'Turn on';
+    App.confirmTap(off, {
+      question: `Turn off ${label}?`, yes: 'Yes, turn off', no: 'Keep on',
+      onYes: () => setSafety(name, false),
+    });
+    on.addEventListener('click', () => setSafety(name, true));
+    row.append(text, off, on);
+    document.getElementById('settingsSafety').append(row);
+    safetyRows[name] = { label, text, off, on };
+  }
+
+  async function setSafety(name, enabled) {
+    try {
+      const result = await post('/settings/safety', { name, enabled });
+      App.notice(result.ok ? result.message : resultMessage(result), { error: !result.ok });
+    } catch (e) {
+      App.notice(e.message, { error: true });
+    }
+  }
+
+  function renderSafeties(offNames) {
+    for (const [name, { label, text, off, on }] of Object.entries(safetyRows)) {
+      const isOff = offNames.includes(name);
+      text.textContent = `${label}: ${isOff ? 'OFF' : 'on'}`;
+      // Stays hidden while its "Turn off?" confirm is showing.
+      off.hidden = isOff || !!off.nextElementSibling?.classList.contains('confirm-group');
+      on.hidden = !isOff;
+    }
+  }
+
   App.onStatus(data => {
+    renderSafeties(data.safeties_off || []);
     locked = !!data.config_locked;
     applyLock();
     document.getElementById('settingsHomeBanner').classList.toggle('active', !!data.homing_invalidated);

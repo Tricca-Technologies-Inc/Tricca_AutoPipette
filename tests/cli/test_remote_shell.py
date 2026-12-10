@@ -872,3 +872,20 @@ class TestOutputs:
     def test_outputs_none_configured(self, shell: RemoteTapShell) -> None:
         shell.onecmd_plus_hooks("outputs")
         assert "No outputs configured" in _output(shell)
+
+
+class TestSafetyAlert:
+    """A safety turned off or back on reaches ``tap`` (issue #309)."""
+
+    def test_each_change_is_shown_once(self, shell: RemoteTapShell) -> None:
+        idle: dict[str, object] = {"status": "idle", "message": "", "safeties_off": []}
+        shell._on_run_status(idle)
+        before = len(shell._alert_queue)
+        off = {**idle, "safeties_off": ["z_max"]}
+
+        shell._on_run_status(off)
+        shell._on_run_status(off)
+        shell._on_run_status(idle)
+
+        alerts = [a.msg for a in list(shell._alert_queue)[before:]]
+        assert alerts == ["[safety] OFF: z_max", "[safety] all on"]

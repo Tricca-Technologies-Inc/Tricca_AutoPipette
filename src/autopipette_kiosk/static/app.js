@@ -29,6 +29,7 @@ const App = (() => {
     renderStatusPill();
     renderBreakpointBanner();
     renderFaultBanner();
+    renderSafetyBanner();
   }
 
   function getStatus() {
@@ -256,6 +257,17 @@ const App = (() => {
     const homeBtn = document.getElementById('faultHomeBtn');
     const asking = homeBtn.nextElementSibling?.classList.contains('confirm-group');
     homeBtn.hidden = view.action !== 'home' || !!asking;
+  }
+
+  // ── safety-off banner (issue #309) ─────────────────────────────────────
+  // The tapd safeties `config.set_safety` can turn off, by name.
+  const SAFETY_LABELS = { z_max: 'Z travel limit (z_max)', drawer_check: 'Drawer-stop check' };
+
+  function renderSafetyBanner() {
+    const off = status.safeties_off || [];
+    document.getElementById('safetyBanner').classList.toggle('active', off.length > 0);
+    document.getElementById('safetyTitle').textContent =
+      `Safety off: ${off.map((n) => SAFETY_LABELS[n] || n).join(', ')}`;
   }
 
   // One tap, no confirm (issue #267). Results go to the notice line.
@@ -509,6 +521,6 @@ const App = (() => {
 
   return {
     onStatus, getStatus, registerPage, switchTo, describeStatus, icon, isRunActive, isKlippyReady,
-    lockReason, notice, confirmTap,
+    lockReason, notice, confirmTap, SAFETY_LABELS,
   };
 })();

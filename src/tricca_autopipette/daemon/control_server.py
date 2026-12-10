@@ -407,6 +407,12 @@ class ControlServer:
                     lambda: self.service.unload_liquid(params["liquid_name"])
                 )
             )
+        if method == "config.set_safety":
+            return dataclasses.asdict(
+                await self.service.dispatch_config(
+                    lambda: self.service.set_safety(params["name"], params["enabled"])
+                )
+            )
         if method == "config.load_pipette":
             return dataclasses.asdict(
                 await self.service.dispatch_config(

@@ -152,3 +152,32 @@ class TestSettingsRoutes:
             kiosk_client.post("/run", json={"filename": "a.pipette"})
 
             assert ws.receive_json()["config_locked"] is True
+
+
+class TestSafetyToggles:
+    """Issue #309: the Settings card's safety toggles, over `config.set_safety`."""
+
+    def test_turning_one_off_reaches_the_status_stream(
+        self, kiosk_client: TestClient
+    ) -> None:
+        with kiosk_client.websocket_connect("/ws/status") as ws:
+            assert ws.receive_json()["safeties_off"] == []
+            result = kiosk_client.post(
+                "/settings/safety", json={"name": "z_max", "enabled": False}
+            ).json()
+
+            assert result["ok"] is True
+            assert ws.receive_json()["safeties_off"] == ["z_max"]
+
+    def test_run_is_refused_while_one_is_off(
+        self, kiosk_client: TestClient, protocols_dir: Path
+    ) -> None:
+        (protocols_dir / "a.pipette").write_text('gcode_print "hi"\n')
+        kiosk_client.post(
+            "/settings/safety", json={"name": "drawer_check", "enabled": False}
+        )
+
+        response = kiosk_client.post("/run", json={"filename": "a.pipette"})
+
+        assert response.status_code == 409
+        assert "drawer_check" in response.json()["detail"]

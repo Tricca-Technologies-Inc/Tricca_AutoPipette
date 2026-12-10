@@ -228,6 +228,9 @@ class AutoPipette:
         # Set for a protocol run: an empty tipbox pauses the machine for a
         # reload rather than failing the run (see `next_tip`).
         self.pause_when_out_of_tips = False
+        # The z_max travel bound (issue #309): tapd turns it off at runtime
+        # for maintenance; the other limits stay on.
+        self.z_max_check = True
         # Tips picked up per box; validate_protocol clears it and reads it.
         self.tips_taken: Counter[str] = Counter()
 
@@ -972,6 +975,8 @@ class AutoPipette:
             if value is None:
                 continue
             lo, hi = self.gantry.limits(axis)
+            if axis == "z" and not self.z_max_check:
+                hi = None
             if value < lo or (hi is not None and value > hi):
                 bound = f"[{lo}, {'inf' if hi is None else hi}]"
                 raise ValueError(
@@ -1184,9 +1189,19 @@ class AutoPipette:
         """Retrieve the configuration header.
 
         Returns:
-            List of commented G-code lines describing the configuration.
+            List of commented G-code lines describing the configuration,
+            plus a ``; SAFETY OFF: <name>`` line per safety turned off
+            (issue #309).
         """
-        return self.gcode_buffers.get_header()
+        off = [
+            f"; SAFETY OFF: {name}\n"
+            for name, on in (
+                ("drawer_check", self.location_manager.drawer_check),
+                ("z_max", self.z_max_check),
+            )
+            if not on
+        ]
+        return self.gcode_buffers.get_header() + off
 
     def next_tip(self, tipbox_name: str | None = None) -> None:
         """Pick up the next available tip from the configured tipboxes.

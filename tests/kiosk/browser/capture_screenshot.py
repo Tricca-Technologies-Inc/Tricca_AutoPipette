@@ -192,6 +192,11 @@ def _klippy(state: str, message: str = "") -> Step:
 _klipper_down = _klippy("shutdown", "Emergency stop: run FIRMWARE_RESTART")
 
 
+def _safety_off(rig: Rig) -> None:
+    """Turn the z_max safety off (issue #309); `set_safety` pushes it."""
+    rig.plane.service.set_safety("z_max", enabled=False)
+
+
 def _home_required(rig: Rig) -> None:
     _klipper_down(rig)
     rig.page.wait_for_selector("#faultBanner.active")
@@ -364,6 +369,12 @@ STATES: dict[str, State] = {
     "klipper_startup": State(daemon=_klippy("startup")),
     "home_required": State(daemon=_home_required),
     "stop_sent": State(after=_click("#stopBtn")),
+    "safety_off": State(daemon=_safety_off),
+    "safety_settings": State(
+        "settings",
+        daemon=_safety_off,
+        after=_click('[data-safety="drawer_check"] button:text-is("Turn off")'),
+    ),
     "stop_unavailable": State(after=_lost_tapd),
     "failed_home": State(daemon=_failed_home),
     "home_confirm": State(after=_click("#homeBtn")),

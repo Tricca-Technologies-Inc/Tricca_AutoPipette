@@ -55,6 +55,7 @@ _BUILDER_TO_COMMAND: dict[str, str] = {
     "unload_liquid": "unload_liquid",
     "load_pipette": "load_pipette",
     "switch_system": "switch_system",
+    "set_safety": "safety",
     "set": "set",
     "coor": "coor",
     "plate": "plate",

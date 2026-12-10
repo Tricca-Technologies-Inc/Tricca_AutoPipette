@@ -123,6 +123,16 @@ STOP<span class="stop-sub">unavailable</span>
       <button class="btn btn-primary btn-lg" id="faultHomeBtn" hidden>Home</button>
     </div>
 
+    <!-- Safety-off banner (issue #309), on every tab while a tapd safety is
+         turned off; app.js fills it from `safeties_off`. -->
+    <div class="banner banner-warn" id="safetyBanner" role="alert">
+      <svg class="icon" aria-hidden="true"><use href="#i-warn"/></svg>
+      <div class="banner-text">
+        <div class="banner-title" id="safetyTitle"></div>
+        <div>Runs are refused until it is back on (More, Settings).</div>
+      </div>
+    </div>
+
     <!-- Protocols page: pick a protocol, Check it, Load it onto the Run page -->
     <div class="page" id="page-protocols">
       <div class="protocol-panel" id="protocolPanel">
@@ -366,6 +376,13 @@ STOP<span class="stop-sub">unavailable</span>
       </div>
       <div id="settingsContent">
         <div class="tips-empty">Loading settings…</div>
+      </div>
+      <!-- Safeties (issue #309, settings.js): turn a tapd safety off for
+           maintenance, or back on. Runtime only: a restart turns it back on.
+           Locked during a run like the rest. -->
+      <div class="card" id="settingsSafety">
+        <div class="panel-header">Safeties</div>
+        <div class="hint">For maintenance only. A restart turns them back on; runs are refused while one is off.</div>
       </div>
       <!-- Display (issue #293): per panel, kept in localStorage by layout.js;
            outside #settingsContent, so it works without tapd and isn't locked. -->

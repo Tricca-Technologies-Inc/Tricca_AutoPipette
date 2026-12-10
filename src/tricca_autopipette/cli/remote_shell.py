@@ -135,6 +135,8 @@ class RemoteTapShell(Cmd):
         self._last_job: dict[str, Any] = {}
         # Klippy's last state (issue #258); "ready" so startup stays quiet.
         self._last_klippy_state: Any = "ready"
+        # Safeties last reported off (issue #309); none so startup stays quiet.
+        self._last_safeties_off: Any = []
 
     # ==================== lifecycle ====================
 
@@ -173,7 +175,8 @@ class RemoteTapShell(Cmd):
 
         Also shows a failed ``last_job`` (an immediate job, e.g. ``home all``,
         that Klipper ended in ``error``/``cancelled``) with Klipper's message,
-        and Klippy leaving or regaining ``ready`` (``klippy_state``).
+        Klippy leaving or regaining ``ready`` (``klippy_state``), and a
+        safety turned off or back on (``safeties_off``).
 
         Args:
             params: `{"status", "message", "run_id", "filename", "last_job",
@@ -192,6 +195,11 @@ class RemoteTapShell(Cmd):
             self._last_klippy_state = klippy
             reason = notification.get("klippy_message") or ""
             self.add_alert(msg=f"[klipper:{klippy}] {reason}".rstrip())
+        off = notification.get("safeties_off")
+        if off is not None and off != self._last_safeties_off:
+            self._last_safeties_off = off
+            text = f"OFF: {', '.join(off)}" if off else "all on"
+            self.add_alert(msg=f"[safety] {text}")
         job = as_dict(notification.get("last_job"))
         if job == self._last_job:
             return
@@ -377,6 +385,18 @@ class RemoteTapShell(Cmd):
             self.perror("Usage: unload_liquid <liquid_name>")
             return
         self._call_and_print(self.requests.unload_liquid(liquid_name))
+
+    def do_safety(self, statement: Statement) -> None:
+        """Turn a safety off for maintenance, or on: safety <z_max|drawer_check> on|off.
+
+        Runtime only (a ``tapd`` restart turns it back on); ``run`` is
+        refused while any is off.
+        """
+        args = statement.arg_list
+        if len(args) != 2 or args[1] not in {"on", "off"}:
+            self.perror("Usage: safety <z_max|drawer_check> on|off")
+            return
+        self._call_and_print(self.requests.set_safety(args[0], args[1] == "on"))
 
     def do_load_pipette(self, statement: Statement) -> None:
         """Make a pipette profile active, live: load_pipette <filename>.

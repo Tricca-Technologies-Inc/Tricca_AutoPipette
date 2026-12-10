@@ -950,6 +950,7 @@ class TestStatusEndpoint:
             "last_job": None,
             "klippy_state": "ready",  # seeded from tapd on connect (issue #269)
             "klippy_message": "",
+            "safeties_off": [],
         }
 
     def test_reflects_the_real_status_after_a_run_starts(
@@ -980,6 +981,7 @@ class TestWebSocketStatusBroadcast:
             "last_job": None,
             "klippy_state": "ready",  # seeded from tapd on connect (issue #269)
             "klippy_message": "",
+            "safeties_off": [],
             "toolhead": {"position": None, "homed_axes": None},
             "plate_axes": {"positions": {}, "homed": {}},
             "outputs": {},

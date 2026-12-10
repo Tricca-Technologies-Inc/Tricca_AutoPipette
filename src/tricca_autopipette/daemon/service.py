@@ -263,11 +263,18 @@ def _leading_comment(lines: list[str]) -> str:
     return "\n".join(comment).strip()
 
 
+# The tapd safeties `set_safety` can turn off (issue #309).
+SAFETIES = ("drawer_check", "z_max")
+
 _dry_run: ContextVar[bool] = ContextVar("dry_run", default=False)
 
 
 class RunAlreadyActiveError(Exception):
     """Raised when a run is requested while another run is in progress."""
+
+
+class SafetyOffError(Exception):
+    """Raised when a run is requested while a safety is turned off (#309)."""
 
 
 class RunCancelledError(Exception):
@@ -815,6 +822,9 @@ class AutoPipetteService:
         self._last_persisted_state: tuple[str, bool, str | None] | None = None
         # Backs `_homing_invalidated`, set without the push it makes.
         self._homing_invalidated_flag = False
+        # Safeties turned off at runtime (issue #309); never saved, so a
+        # restart turns them back on.
+        self._safeties_off: set[str] = set()
         # Last snapshot written to Moonraker's DB, so the decorator can skip
         # a round trip when nothing about tip occupancy changed.
         self._persisted_tip_presence: dict[str, Any] | None = None
@@ -2220,6 +2230,47 @@ class AutoPipetteService:
         except ValueError as e:
             return CommandResult(ok=False, message=str(e))
         return CommandResult(ok=True, message=f"Unloaded liquid: {liquid_name}")
+
+    @refuse_while_running
+    def set_safety(self, name: str, enabled: bool) -> CommandResult:
+        """Turn a tapd safety off for maintenance, or back on (issue #309).
+
+        Runtime only: a ``tapd`` restart turns every safety back on. While
+        one is off, ``run.start`` is refused and the G-code header says so.
+
+        Args:
+            name: ``z_max`` (the Z travel bound) or ``drawer_check`` (the
+                drawer-stop check).
+            enabled: True to turn it on, False to turn it off.
+
+        Returns:
+            Result naming the change, or ``ok=False`` for an unknown name.
+        """
+        if name not in SAFETIES:
+            return CommandResult(
+                ok=False,
+                message=f"Unknown safety '{name}'. Valid: {', '.join(SAFETIES)}",
+            )
+        if enabled:
+            self._safeties_off.discard(name)
+            logger.info("Safety %s turned on", name)
+        else:
+            self._safeties_off.add(name)
+            logger.warning("Safety %s turned OFF", name)
+        self._apply_safeties(self._safeties_off)
+        self._broadcast_status()
+        return CommandResult(
+            ok=True, message=f"Safety {name} {'on' if enabled else 'OFF'}"
+        )
+
+    def _apply_safeties(self, off: set[str]) -> None:
+        """Pass the safety flags into the domain layer.
+
+        Args:
+            off: Names of the safeties to turn off; the rest are on.
+        """
+        self._autopipette.z_max_check = "z_max" not in off
+        self._autopipette.location_manager.drawer_check = "drawer_check" not in off
 
     @refuse_while_running
     def load_pipette(self, filename: str) -> CommandResult:
@@ -4389,8 +4440,14 @@ class AutoPipetteService:
 
         Raises:
             RunAlreadyActiveError: If a run is already in progress.
+            SafetyOffError: If a safety is turned off.
             FileNotFoundError: If the protocol file does not exist.
         """
+        if self._safeties_off:
+            raise SafetyOffError(
+                f"Safety off: {', '.join(sorted(self._safeties_off))}. "
+                "Turn it back on before running a protocol."
+            )
         async with self._lock:
             if self._current.status == "running":
                 raise RunAlreadyActiveError(
@@ -4772,6 +4829,19 @@ class AutoPipetteService:
         finally:
             self._autopipette.pause_when_out_of_tips = False
 
+    @contextmanager
+    def _all_safeties_on(self) -> Generator[None]:
+        """Check with every safety on, whatever the toggles say (issue #309).
+
+        Yields:
+            Nothing; used for its enter/exit side effects.
+        """
+        self._apply_safeties(set())
+        try:
+            yield
+        finally:
+            self._apply_safeties(self._safeties_off)
+
     @staticmethod
     def _tokenize_protocol_line(line: str) -> tuple[str, list[str]] | None:
         """Split one protocol-file line into a command name and its rest-args.
@@ -4976,6 +5046,7 @@ class AutoPipetteService:
                 self.domain_state_snapshot(restore="always"),
                 gcode_manager.batch_mode(),
                 self._pausing_when_out_of_tips(),
+                self._all_safeties_on(),
             ):
                 self._sync_plunger()
                 self._seed_drawer_model()
@@ -5344,7 +5415,9 @@ class AutoPipetteService:
             immediate job Klipper finished, or None while one is pending),
             ``klippy_state`` (``ready``, ``shutdown``, ``disconnected``...;
             ``unknown`` until Moonraker reports it, so always without a
-            Moonraker connection, issue #303) and ``klippy_message``.
+            Moonraker connection, issue #303), ``klippy_message`` and
+            ``safeties_off``, the sorted names of the safeties turned off
+            (issue #309).
         """
         state = self.moonraker_state
         return {
@@ -5353,6 +5426,7 @@ class AutoPipetteService:
             "last_job": self._last_job,
             "klippy_state": state.klippy_state if state is not None else "unknown",
             "klippy_message": state.klippy_message if state is not None else "",
+            "safeties_off": sorted(self._safeties_off),
         }
 
     @property
