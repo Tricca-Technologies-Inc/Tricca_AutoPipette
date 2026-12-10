@@ -278,6 +278,14 @@ class SafetyOffError(Exception):
     """Raised when a run is requested while a safety is turned off (#309)."""
 
 
+class TipBelowTravelHeightError(ValueError):
+    """Raised for an XY jog with the tip below ``travel_z`` or at unknown Z (#297).
+
+    A ``ValueError`` so validation reports it as before; its own type lets
+    the kiosk answer 409, a precondition the operator clears, not a bad value.
+    """
+
+
 class RunCancelledError(Exception):
     """Raised when a run is cancelled before its G-code reaches Moonraker."""
 
@@ -1803,8 +1811,8 @@ class AutoPipetteService:
             NotHomedError: If the pipette is not homed (checked before the
                 all-zero-offset no-op case, unlike the pre-Phase-3 behavior --
                 see ``require_homed``'s docstring).
-            ValueError: An XY offset with the tip below ``travel_z`` or at an
-                unknown Z (issue #297).
+            TipBelowTravelHeightError: An XY offset with the tip below
+                ``travel_z`` or at an unknown Z (issue #297).
         """  # ruff: ignore[extraneous-docstring-exception]
         # Exact sentinel check, not an arithmetic result: args.x/y/z are the
         # literal user-supplied offsets (default 0.0 when omitted), and an
@@ -1819,7 +1827,7 @@ class AutoPipetteService:
                 ok=False, message="No movement — all offsets are zero."
             )
         if (args.x != 0 or args.y != 0) and self._below_travel_z():
-            raise ValueError(
+            raise TipBelowTravelHeightError(
                 "Raise the tip first: it is below the XY travel height "
                 f"(Z{self._autopipette.gantry.travel_z:g}) or its height is unknown."
             )

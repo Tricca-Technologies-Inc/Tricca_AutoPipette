@@ -604,6 +604,7 @@ class AutoPipette:
         """
         self.note_action("Homing all axes (X, Y, Z)")
         self.gcode_buffers.add(self.gcode_commands.home())
+        self.z_now = 0.0  # homed Z is fully raised
 
     def home_x(self) -> None:
         """Home X axis only."""
@@ -619,6 +620,7 @@ class AutoPipette:
         """Home Z axis only."""
         self.note_action("Homing Z axis")
         self.gcode_buffers.add(self.gcode_commands.home("Z"))
+        self.z_now = 0.0
 
     def home_pipette_motors(self, plunger_axis: str | None = None) -> None:
         """Home all pipette-specific motors.

@@ -173,7 +173,7 @@ class TestMoveRelEndpoint:
 
         response = kiosk_client.post("/move_rel", json={"x": 1.0, "y": 0.0, "z": 0.0})
 
-        assert response.status_code == 400
+        assert response.status_code == 409
         assert response.json()["detail"].startswith("Raise the tip first")
 
     def test_all_zero_offsets_is_a_200_not_an_error(

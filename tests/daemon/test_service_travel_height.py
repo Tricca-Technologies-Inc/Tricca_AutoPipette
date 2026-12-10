@@ -16,13 +16,18 @@ import pytest
 from fakes.fake_moonraker_state import FakeMoonrakerState
 
 from tricca_autopipette.commands.tap_cmd_parsers import (
+    HomeArgs,
     MoveArgs,
     MoveLocArgs,
     MoveRelArgs,
 )
 from tricca_autopipette.core.gcode_commands import GCode
 from tricca_autopipette.core.pipette_constants import DefaultPaths
-from tricca_autopipette.daemon.service import AutoPipetteService, SafetyOffError
+from tricca_autopipette.daemon.service import (
+    AutoPipetteService,
+    SafetyOffError,
+    TipBelowTravelHeightError,
+)
 
 DECK: dict[str, Any] = {
     "coordinates": [{"name": "spot", "x": 100, "y": 50, "z": 30}],
@@ -182,6 +187,14 @@ class TestInABatch:
 
         assert gcode.count(RAISE_TO_0[1]) == 1
 
+    @pytest.mark.parametrize("motors", ["z", "all"])
+    def test_a_home_leaves_the_tip_at_z0(
+        self, svc: AutoPipetteService, motors: str
+    ) -> None:
+        gcode = batch(svc, lambda: svc.home(HomeArgs(motors)), jog(svc, x=1.0))
+
+        assert RAISE_TO_0[1] not in gcode
+
 
 class TestMoveRel:
     def test_xy_jog_refused_below_travel_z(
@@ -189,7 +202,7 @@ class TestMoveRel:
     ) -> None:
         fake.positions = {"Z": 50.0}
 
-        with pytest.raises(ValueError, match="Raise the tip first"):
+        with pytest.raises(TipBelowTravelHeightError, match="Raise the tip first"):
             jog(svc, x=1.0)()
 
     def test_xy_jog_refused_at_unknown_z(self, svc: AutoPipetteService) -> None:

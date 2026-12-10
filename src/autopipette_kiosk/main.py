@@ -629,6 +629,7 @@ _ERROR_STATUS = {
     "NotHomedError": 409,
     "RunAlreadyActiveError": 409,
     "SafetyOffError": 409,
+    "TipBelowTravelHeightError": 409,
     "NotALocationError": 404,
     "FileNotFoundError": 404,
     "ValueError": 400,
@@ -650,11 +651,11 @@ def _translate_daemon_error(exc: RuntimeError | TimeoutError) -> HTTPException:
             transport `RuntimeError` or a `TimeoutError`.
 
     Returns:
-        An `HTTPException`: 409 for `NotHomedError`, `RunAlreadyActiveError`
-        or `SafetyOffError` (a precondition the operator can clear, not
-        a client mistake), 404 for `NotALocationError`/`FileNotFoundError`,
-        400 for a bad `ValueError` (e.g. only one of row/col given), 500
-        otherwise.
+        An `HTTPException`: 409 for `NotHomedError`, `RunAlreadyActiveError`,
+        `SafetyOffError` or `TipBelowTravelHeightError` (a precondition the
+        operator can clear, not a client mistake), 404 for
+        `NotALocationError`/`FileNotFoundError`, 400 for a bad `ValueError`
+        (e.g. only one of row/col given), 500 otherwise.
     """
     error_type = exc.error_type if isinstance(exc, JsonRpcError) else None
     status = _ERROR_STATUS.get(error_type or "")
