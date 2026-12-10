@@ -131,6 +131,7 @@ _BUILDER_CALLS: list[tuple[str, tuple[Any, ...]]] = [
     ("unload_liquid", ("no_such_liquid",)),
     ("load_pipette", ("no_such_pipette.json",)),
     ("switch_system", ("no_such_profile.json",)),
+    ("set_safety", ("no_such_safety", True)),
     ("set", (SetArgs(var="SPEED_FACTOR", value=100.0),)),
     ("coor", (CoorArgs(name="bench", x=1.0, y=1.0, z=1.0),)),
     (

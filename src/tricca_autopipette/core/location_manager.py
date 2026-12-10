@@ -231,6 +231,10 @@ class LocationManager:
         self.drawer_links: dict[str, tuple[str, str]] = {}
         self.drawer_positions: dict[str, float] = {}
         self.axis_config: AxisConfig | None = None
+        # The drawer-stop check (issue #309): tapd turns it off at runtime
+        # for maintenance; False makes `check_drawer` pass and drawer
+        # problems no automatic move could fix no longer refuse.
+        self.drawer_check = True
 
     def clear(self) -> None:
         """Clear all locations, tipboxes, and waste container.
@@ -295,7 +299,8 @@ class LocationManager:
         """Where a linked location's drawer must go, or None if it needn't move.
 
         Raises for everything that no move could fix, so a caller that then
-        moves the drawer is moving it somewhere valid.
+        moves the drawer is moving it somewhere valid. With `drawer_check`
+        off, those return None instead (no move, no refusal).
 
         Args:
             name: Location name.
@@ -309,6 +314,25 @@ class LocationManager:
             DrawerNotAtStopError: If the location is linked and its drawer is
                 undefined, rejected by Klipper's config, without that stop, or
                 at an unknown position.
+        """
+        try:
+            return self._drawer_move_needed(name)
+        except DrawerNotAtStopError:
+            if self.drawer_check:
+                raise
+            return None
+
+    def _drawer_move_needed(self, name: str) -> tuple[str, str, float, float] | None:
+        """`drawer_move_needed`, whatever `drawer_check` says.
+
+        Args:
+            name: Location name.
+
+        Returns:
+            As `drawer_move_needed`.
+
+        Raises:
+            DrawerNotAtStopError: As `drawer_move_needed` with the check on.
         """
         link = self.drawer_links.get(name)
         if link is None:
@@ -342,7 +366,8 @@ class LocationManager:
         tapd's early refusal (issue #142, addendum D40); Klipper's interlock
         stays the authority. A location with no link passes. Pipetting moves
         the drawer instead (`AutoPipette.ensure_drawer_at_stop`); this stays
-        the refusal for everything else, e.g. ``move_loc``.
+        the refusal for everything else, e.g. ``move_loc``. Passes with
+        `drawer_check` off (issue #309).
 
         Args:
             name: Location name.
@@ -353,7 +378,7 @@ class LocationManager:
                 position, or not within ``park_tol`` of the linked stop.
         """
         needed = self.drawer_move_needed(name)
-        if needed is not None:
+        if needed is not None and self.drawer_check:
             drawer_name, stop, _required, actual = needed
             raise DrawerNotAtStopError(name, drawer_name, stop, f"at {actual:g} mm")
 

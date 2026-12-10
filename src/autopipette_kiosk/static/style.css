@@ -293,6 +293,10 @@ header {
   overflow-wrap: anywhere; flex: 1 1 auto; min-width: 6ch;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
 }
+/* Safety-off pill (#309): the warn banner's colours; red stays for STOP
+   and faults. */
+.safety-pill { background: color-mix(in srgb, var(--warn) 22%, var(--surface)); border-color: var(--warn); color: var(--warn-text); }
+.safety-pill[hidden] { display: none; }
 .status-pill-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
 .status-pill.running .status-pill-dot { background: var(--warn); }
 .status-pill.done    .status-pill-dot { background: var(--success); }

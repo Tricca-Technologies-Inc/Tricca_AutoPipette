@@ -240,6 +240,18 @@ class ControlRequests(JsonRpcRequestBuilder):
         """
         return self.gen_request("config.unload_liquid", {"liquid_name": liquid_name})
 
+    def set_safety(self, name: str, enabled: bool) -> dict[str, Any]:
+        """Build a request to turn a tapd safety off or back on (issue #309).
+
+        Args:
+            name: ``z_max`` or ``drawer_check``.
+            enabled: True to turn it on, False to turn it off.
+
+        Returns:
+            Request to set the safety.
+        """
+        return self.gen_request("config.set_safety", {"name": name, "enabled": enabled})
+
     def load_pipette(self, filename: str) -> dict[str, Any]:
         """Build a request to make a pipette profile the active pipette.
 

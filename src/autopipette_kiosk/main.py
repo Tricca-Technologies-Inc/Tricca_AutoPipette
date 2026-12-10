@@ -110,6 +110,8 @@ class RunStatus(BaseModel):
     # reads unhomed, issues #258/#303) and its message.
     klippy_state: str | None = None
     klippy_message: str = ""
+    # The tapd safeties turned off (issue #309); the header warns while any is.
+    safeties_off: list[str] = []
 
 
 class CommandRequest(BaseModel):
@@ -169,6 +171,13 @@ class FilenameRequest(BaseModel):
     """Request body naming one config file, e.g. ``p100_vertical.json``."""
 
     filename: str
+
+
+class SafetyRequest(BaseModel):
+    """Request body for `POST /settings/safety` (issue #309)."""
+
+    name: str
+    enabled: bool
 
 
 class BranchRequest(BaseModel):
@@ -617,6 +626,7 @@ async def home_pipette() -> RunStatus:
 _ERROR_STATUS = {
     "NotHomedError": 409,
     "RunAlreadyActiveError": 409,
+    "SafetyOffError": 409,
     "NotALocationError": 404,
     "FileNotFoundError": 404,
     "ValueError": 400,
@@ -638,8 +648,8 @@ def _translate_daemon_error(exc: RuntimeError | TimeoutError) -> HTTPException:
             transport `RuntimeError` or a `TimeoutError`.
 
     Returns:
-        An `HTTPException`: 409 for `NotHomedError` or
-        `RunAlreadyActiveError` (a precondition the operator can clear, not
+        An `HTTPException`: 409 for `NotHomedError`, `RunAlreadyActiveError`
+        or `SafetyOffError` (a precondition the operator can clear, not
         a client mistake), 404 for `NotALocationError`/`FileNotFoundError`,
         400 for a bad `ValueError` (e.g. only one of row/col given), 500
         otherwise.
@@ -1285,6 +1295,19 @@ async def load_liquid(req: FilenameRequest) -> CommandResultResponse:
     return await _dispatch_control_request(_control_requests.load_liquid(req.filename))
 
 
+@app.post("/settings/safety", response_model=CommandResultResponse)
+async def set_safety(req: SafetyRequest) -> CommandResultResponse:
+    """Turn a tapd safety off or back on via `config.set_safety` (issue #309).
+
+    Returns:
+        `CommandResultResponse`; ``ok=False`` for an unknown name or while
+        a run is active (``data.reason == "run_active"``).
+    """
+    return await _dispatch_control_request(
+        _control_requests.set_safety(req.name, req.enabled)
+    )
+
+
 @app.post("/settings/unload_liquid", response_model=CommandResultResponse)
 async def unload_liquid(req: LiquidNameRequest) -> CommandResultResponse:
     """Unload a liquid profile via `config.unload_liquid`.
@@ -1428,6 +1451,7 @@ def _on_run_status_notification(params: Any) -> None:  # ruff:ignore[any-type]
         last_job=notification.get("last_job"),
         klippy_state=notification.get("klippy_state"),
         klippy_message=notification.get("klippy_message") or "",
+        safeties_off=notification.get("safeties_off") or [],
     )
     if _main_loop is not None:
         asyncio.run_coroutine_threadsafe(_broadcast_status(), _main_loop)

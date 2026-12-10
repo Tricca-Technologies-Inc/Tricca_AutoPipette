@@ -29,6 +29,7 @@ const App = (() => {
     renderStatusPill();
     renderBreakpointBanner();
     renderFaultBanner();
+    renderSafetyBanner();
   }
 
   function getStatus() {
@@ -258,6 +259,20 @@ const App = (() => {
     homeBtn.hidden = view.action !== 'home' || !!asking;
   }
 
+  // ── safety-off header pill (issue #309) ────────────────────────────────
+  // The tapd safeties `config.set_safety` can turn off, by name.
+  const SAFETY_LABELS = { z_max: 'Z travel limit (z_max)', drawer_check: 'Drawer-stop check' };
+
+  function renderSafetyBanner() {
+    const off = status.safeties_off || [];
+    const pill = document.getElementById('safetyPill');
+    pill.hidden = off.length === 0;
+    pill.title = `Off: ${off.map((n) => SAFETY_LABELS[n] || n).join(', ')}. ` +
+      'Runs are refused until it is back on.';
+    document.getElementById('safetyPillLabel').textContent =
+      off.length > 1 ? `${off.length} safeties off` : 'Safety off';
+  }
+
   // One tap, no confirm (issue #267). Results go to the notice line.
   async function post(path, sentMessage) {
     try {
@@ -422,6 +437,7 @@ const App = (() => {
   }
 
   function initTabBar() {
+    document.getElementById('safetyPill').addEventListener('click', () => switchTo('settings'));
     document.querySelectorAll('.tab-btn, .more-item').forEach(btn => {
       btn.addEventListener('click', () => switchTo(btn.dataset.page));
     });
@@ -509,6 +525,6 @@ const App = (() => {
 
   return {
     onStatus, getStatus, registerPage, switchTo, describeStatus, icon, isRunActive, isKlippyReady,
-    lockReason, notice, confirmTap,
+    lockReason, notice, confirmTap, SAFETY_LABELS,
   };
 })();
