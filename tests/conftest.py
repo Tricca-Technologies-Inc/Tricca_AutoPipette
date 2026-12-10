@@ -20,6 +20,17 @@ from tricca_autopipette.core.well import StrategyType, Well
 from tricca_autopipette.daemon.service import AutoPipetteService
 
 
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Run the playwright browser tests last, whatever order was asked.
+
+    Playwright's sync API leaves its event loop running in the main thread
+    once a browser test has run, so any later test's ``asyncio.run`` raises
+    "cannot be called from a running event loop".
+    """
+    browser = Path(__file__).parent / "kiosk" / "browser"
+    items.sort(key=lambda item: item.path.is_relative_to(browser))
+
+
 @pytest.fixture
 def autopipette() -> AutoPipette:
     """Build a real ``AutoPipette`` from the repo's default configs.
