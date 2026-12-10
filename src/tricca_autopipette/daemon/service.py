@@ -263,8 +263,9 @@ def _leading_comment(lines: list[str]) -> str:
     return "\n".join(comment).strip()
 
 
-# The tapd safeties `set_safety` can turn off (issue #309).
-SAFETIES = ("drawer_check", "z_max")
+# The safeties `set_safety` can turn off (issue #309). descent_check is
+# Klipper's I2 interlock (plate-macros.cfg's `_SAFETY`); the rest are tapd's.
+SAFETIES = ("descent_check", "drawer_check", "z_max")
 
 _dry_run: ContextVar[bool] = ContextVar("dry_run", default=False)
 
@@ -963,6 +964,9 @@ class AutoPipetteService:
             self.moonraker_state.on_progress_change(self._handle_progress_change)
             self.moonraker_state.on_klippy_state_change(
                 self._handle_klippy_state_change
+            )
+            self.moonraker_state.on_descent_check_change(
+                self._handle_descent_check_change
             )
             persisted = self.moonraker_state.load_tip_liquid_state()
             self._apply_persisted_state(persisted)
@@ -2251,17 +2255,66 @@ class AutoPipetteService:
                 ok=False,
                 message=f"Unknown safety '{name}'. Valid: {', '.join(SAFETIES)}",
             )
+        if name == "descent_check":
+            return self._set_descent_check(enabled)
         if enabled:
             self._safeties_off.discard(name)
             logger.info("Safety %s turned on", name)
         else:
             self._safeties_off.add(name)
             logger.warning("Safety %s turned OFF", name)
-        self._apply_safeties(self._safeties_off)
+        self._apply_safeties(self.safeties_off)
         self._broadcast_status()
         return CommandResult(
             ok=True, message=f"Safety {name} {'on' if enabled else 'OFF'}"
         )
+
+    def _set_descent_check(self, enabled: bool) -> CommandResult:
+        """Set Klipper's I2 switch, ``_SAFETY.descent_check`` (issue #309).
+
+        Sent straight to Klipper, not as a print. Its state is what Klipper
+        then reports (`safeties_off`), not this request.
+
+        Args:
+            enabled: True to turn the descent interlock on, False for off.
+
+        Returns:
+            Result naming the change; ``ok=False`` when Klipper lacks the
+            variable or plates, or refuses the command.
+        """
+        state = self.moonraker_state
+        if state is None or state.descent_check is None or not self.axis_config.plates:
+            return CommandResult(
+                ok=False,
+                message="Safety descent_check unavailable: Klipper has no plates "
+                "or no _SAFETY descent_check (update plate-macros.cfg)",
+            )
+        script = self._autopipette.gcode_commands.set_gcode_variable(
+            "_SAFETY", "descent_check", enabled
+        )
+        try:
+            self._send_moonraker_control(self.mrr.printer_gcode_script(script))
+        except JsonRpcError as exc:
+            reason = str(exc.error.get("message") or exc)
+            return CommandResult(ok=False, message=f"Klipper refused: {reason}")
+        if enabled:
+            logger.info("Safety descent_check turned on")
+        else:
+            logger.warning("Safety descent_check turned OFF")
+        return CommandResult(
+            ok=True, message=f"Safety descent_check {'on' if enabled else 'OFF'}"
+        )
+
+    @property
+    def safeties_off(self) -> set[str]:
+        """The safeties turned off: tapd's, plus Klipper's I2 if it reports it off.
+
+        An unknown ``descent_check`` (no variable, or not reported yet) isn't
+        off; only Klipper saying False is.
+        """
+        state = self.moonraker_state
+        klipper_off = state is not None and state.descent_check is False
+        return self._safeties_off | ({"descent_check"} if klipper_off else set())
 
     def _apply_safeties(self, off: set[str]) -> None:
         """Pass the safety flags into the domain layer.
@@ -2271,6 +2324,8 @@ class AutoPipetteService:
         """
         self._autopipette.z_max_check = "z_max" not in off
         self._autopipette.location_manager.drawer_check = "drawer_check" not in off
+        # Klipper enforces it; the domain only names it in the G-code header.
+        self._autopipette.descent_check = "descent_check" not in off
 
     @refuse_while_running
     def load_pipette(self, filename: str) -> CommandResult:
@@ -4445,9 +4500,9 @@ class AutoPipetteService:
             SafetyOffError: If a safety is turned off.
             FileNotFoundError: If the protocol file does not exist.
         """
-        if self._safeties_off:
+        if off := self.safeties_off:
             raise SafetyOffError(
-                f"Safety off: {', '.join(sorted(self._safeties_off))}. "
+                f"Safety off: {', '.join(sorted(off))}. "
                 "Turn it back on before running a protocol."
             )
         async with self._lock:
@@ -4842,7 +4897,7 @@ class AutoPipetteService:
         try:
             yield
         finally:
-            self._apply_safeties(self._safeties_off)
+            self._apply_safeties(self.safeties_off)
 
     @staticmethod
     def _tokenize_protocol_line(line: str) -> tuple[str, list[str]] | None:
@@ -5418,8 +5473,9 @@ class AutoPipetteService:
             ``klippy_state`` (``ready``, ``shutdown``, ``disconnected``...;
             ``unknown`` until Moonraker reports it, so always without a
             Moonraker connection, issue #303), ``klippy_message`` and
-            ``safeties_off``, the sorted names of the safeties turned off
-            (issue #309).
+            ``safeties_off``, the sorted names of the safeties turned off,
+            and ``safeties_unavailable``, those that can't be toggled
+            (``descent_check`` until Klipper reports its variable; issue #309).
         """
         state = self.moonraker_state
         return {
@@ -5428,7 +5484,12 @@ class AutoPipetteService:
             "last_job": self._last_job,
             "klippy_state": state.klippy_state if state is not None else "unknown",
             "klippy_message": state.klippy_message if state is not None else "",
-            "safeties_off": sorted(self._safeties_off),
+            "safeties_off": sorted(self.safeties_off),
+            "safeties_unavailable": (
+                []
+                if state is not None and state.descent_check is not None
+                else ["descent_check"]
+            ),
         }
 
     @property
@@ -5635,6 +5696,21 @@ class AutoPipetteService:
             if state == "completed" and job.on_complete is not None:
                 job.on_complete()
             self._broadcast_status()
+
+    def _handle_descent_check_change(self, value: bool | None) -> None:
+        """Marshal a change of Klipper's I2 switch onto the loop (issue #309).
+
+        Args:
+            value: Klipper's new ``descent_check``; None while unknown.
+        """
+        del value
+        if self._loop is not None:
+            self._loop.call_soon_threadsafe(self._apply_descent_check_change)
+
+    def _apply_descent_check_change(self) -> None:
+        """Name Klipper's I2 state in the G-code header and push it."""
+        self._apply_safeties(self.safeties_off)
+        self._broadcast_status()
 
     def _handle_klippy_state_change(self, new_state: str) -> None:
         """Marshal a Klippy state change onto the loop (issue #258).

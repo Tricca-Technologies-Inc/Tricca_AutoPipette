@@ -8,6 +8,7 @@ import pytest
 
 pytest.importorskip("playwright")
 
+from fakes.fake_moonraker_state import FakeMoonrakerState
 from playwright.sync_api import Page, expect
 from support.kiosk_nav import open_page
 from support.live_control_plane import LiveControlPlane
@@ -47,3 +48,36 @@ def test_off_asks_first_shows_on_every_tab_and_on_does_not_ask(
     expect(pill).to_be_hidden()
     expect(row).to_contain_text("Z travel limit (z_max): on")
     assert live_control_plane.service.status_dict()["safeties_off"] == []
+
+
+def test_descent_check_row_follows_klipper(
+    page: Page,
+    live_kiosk_server: LiveKioskServer,
+    live_control_plane: LiveControlPlane,
+) -> None:
+    service = live_control_plane.service
+    klipper = service.moonraker_state
+    assert isinstance(klipper, FakeMoonrakerState)
+    page.goto(live_kiosk_server.url)
+    open_page(page, "settings")
+    row = page.locator('#settingsSafety [data-safety="descent_check"]')
+    pill = page.locator("#safetyPill")
+
+    # The fake Klipper has no `_SAFETY.descent_check`: nothing to offer.
+    expect(row).to_contain_text("Descent interlock (I2): unavailable")
+    expect(row.locator("button")).to_have_count(2)
+    expect(row.get_by_role("button", name="Turn off")).to_be_hidden()
+    expect(row.get_by_role("button", name="Turn on")).to_be_hidden()
+
+    klipper.set_descent_check(False)
+    service._broadcast_status()
+    expect(row).to_contain_text("Descent interlock (I2): OFF")
+    expect(row.get_by_role("button", name="Turn on")).to_be_visible()
+    expect(pill).to_be_visible()
+
+    # A FIRMWARE_RESTART puts Klipper's variable back on by itself.
+    klipper.set_descent_check(True)
+    service._broadcast_status()
+    expect(row).to_contain_text("Descent interlock (I2): on")
+    expect(row.get_by_role("button", name="Turn off")).to_be_visible()
+    expect(pill).to_be_hidden()

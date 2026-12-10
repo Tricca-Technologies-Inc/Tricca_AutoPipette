@@ -261,7 +261,10 @@ const App = (() => {
 
   // ── safety-off header pill (issue #309) ────────────────────────────────
   // The tapd safeties `config.set_safety` can turn off, by name.
-  const SAFETY_LABELS = { z_max: 'Z travel limit (z_max)', drawer_check: 'Drawer-stop check' };
+  // descent_check is Klipper's I2 interlock; its state is what Klipper reports.
+  const SAFETY_LABELS = {
+    descent_check: 'Descent interlock (I2)', drawer_check: 'Drawer-stop check', z_max: 'Z travel limit (z_max)',
+  };
 
   function renderSafetyBanner() {
     const off = status.safeties_off || [];

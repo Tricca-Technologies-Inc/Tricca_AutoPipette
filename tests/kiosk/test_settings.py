@@ -181,3 +181,14 @@ class TestSafetyToggles:
 
         assert response.status_code == 409
         assert "drawer_check" in response.json()["detail"]
+
+    def test_descent_check_is_unavailable_without_klippers_variable(
+        self, kiosk_client: TestClient
+    ) -> None:
+        # The fake Klipper has no `_SAFETY.descent_check` (issue #309).
+        result = kiosk_client.post(
+            "/settings/safety", json={"name": "descent_check", "enabled": False}
+        ).json()
+
+        assert result["ok"] is False
+        assert "unavailable" in result["message"]

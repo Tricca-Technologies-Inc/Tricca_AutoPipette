@@ -148,6 +148,22 @@ def test_one_finding_per_violation_with_its_line(svc: AutoPipetteService) -> Non
     ]
 
 
+def test_i2_is_checked_with_klippers_descent_check_off(
+    svc: AutoPipetteService,
+) -> None:
+    # Issue #309: validate checks with every safety on, Klipper's I2 switch
+    # included, since the dry run's interlock model never reads it.
+    fake = svc.moonraker_state
+    assert isinstance(fake, FakeMoonrakerState)
+    fake.set_descent_check(False)
+
+    assert (
+        5,
+        "error",
+        "Klipper will refuse this (I2): plate1 not at a tip-safe position (100 mm).",
+    ) in findings(svc, "violations.pipette")
+
+
 def test_an_automatic_drawer_move_is_still_checked_against_the_interlock(
     svc: AutoPipetteService, tmp_path: Path
 ) -> None:

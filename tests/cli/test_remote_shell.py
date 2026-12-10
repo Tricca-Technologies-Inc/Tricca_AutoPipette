@@ -889,3 +889,16 @@ class TestSafetyAlert:
 
         alerts = [a.msg for a in list(shell._alert_queue)[before:]]
         assert alerts == ["[safety] OFF: z_max", "[safety] all on"]
+
+    def test_klippers_descent_check_is_shown(self, shell: RemoteTapShell) -> None:
+        # Klipper's I2 switch rides the same field; a FIRMWARE_RESTART turning
+        # it back on shows as "all on" with no tap command (issue #309).
+        idle: dict[str, object] = {"status": "idle", "message": "", "safeties_off": []}
+        shell._on_run_status(idle)
+        before = len(shell._alert_queue)
+
+        shell._on_run_status({**idle, "safeties_off": ["descent_check"]})
+        shell._on_run_status(idle)
+
+        alerts = [a.msg for a in list(shell._alert_queue)[before:]]
+        assert alerts == ["[safety] OFF: descent_check", "[safety] all on"]

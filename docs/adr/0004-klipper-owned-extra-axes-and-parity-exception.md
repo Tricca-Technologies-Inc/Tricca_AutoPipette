@@ -40,6 +40,22 @@ never be the only guard, and `tapd` must never send the commands that bypass
 Klipper's interlock (`G1.1`, `G0.1`, `*_BASE`, `M84.1`, `M18.1`,
 `_PLATE_INTERNAL`, or `SET_GCODE_VARIABLE` on the interlock's state macros).
 
+*Amendment (2026-12-10, #309):* `tapd` may turn Klipper's I2 descent check
+off for maintenance, and only that. It sends
+`SET_GCODE_VARIABLE MACRO=_SAFETY VARIABLE=descent_check VALUE=False`, on
+`_SAFETY`, a macro that holds only runtime switches. `_PLATE_CFG` and the
+state macros stay never-written. This is still safe enough for maintenance:
+
+- It is runtime only. Klipper resets the variable on every restart,
+  `FIRMWARE_RESTART` included, and nothing writes it to a config file.
+- I1, I3, I4, I6 and the position limits stay on. Only I2 is skipped.
+- `tapd` reports what Klipper reports, never what it asked for. While
+  Klipper says False, `run.start` is refused, the G-code header says so, and
+  the kiosk header and `tap` show it. A Klipper without the variable makes the
+  toggle unavailable, and does not block runs.
+- `validate` always checks I2. Its interlock model never reads the switch.
+- Changing it is refused while a run is active, like the other safeties.
+
 **3. A time-boxed client-parity exception (D30).** The client-parity rule in
 `CLAUDE.md` says neither client may be the only way to do something. For this
 plan the owner scoped `tapd`'s work to the daemon, `tap` and protocol-file
