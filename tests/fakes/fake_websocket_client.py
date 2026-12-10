@@ -71,7 +71,11 @@ class FakeWebSocketClient:
         self._responses.append(response)
 
     def send_jsonrpc(
-        self, payload: dict[str, Any], timeout: float = 5.0
+        self,
+        payload: dict[str, Any],
+        timeout: float = 5.0,
+        *,
+        expect_error: bool = False,
     ) -> dict[str, Any]:
         """Record the request and return the next queued canned response.
 
@@ -83,7 +87,7 @@ class FakeWebSocketClient:
             JsonRpcError: If the canned response carries an ``"error"``
                 field, as the real client does.
         """
-        del timeout
+        del timeout, expect_error
         self.sent_requests.append(payload)
         files = self._file_store(payload)
         if files is not None:

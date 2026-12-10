@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import threading
 import time
 from collections.abc import Awaitable, Callable, Iterator
@@ -250,6 +251,49 @@ class TestErrorResponse:
                 )
 
             assert excinfo.value.error_type == "RunAlreadyActiveError"
+        finally:
+            client.stop()
+
+    @pytest.mark.parametrize(
+        ("expected", "level"), [(False, logging.WARNING), (True, logging.DEBUG)]
+    )
+    def test_an_expected_error_logs_at_debug(
+        self,
+        real_server: ServerFactory,
+        caplog: pytest.LogCaptureFixture,
+        expected: bool,
+        level: int,
+    ) -> None:
+        """A miss the caller expects (a cache check) isn't a warning (#353)."""
+
+        async def handler(websocket: ServerConnection) -> None:
+            async for raw in websocket:
+                data = json.loads(raw)
+                await websocket.send(
+                    json.dumps({
+                        "jsonrpc": "2.0",
+                        "id": data["id"],
+                        "error": {"code": 404, "message": "Metadata not available"},
+                    })
+                )
+
+        url = real_server(handler)
+        client = WebSocketClient(url)
+        client.start()
+        caplog.set_level(logging.DEBUG)
+        try:
+            assert client.wait_for_connection(timeout=5)
+            with pytest.raises(JsonRpcError):
+                client.send_jsonrpc(
+                    {"jsonrpc": "2.0", "method": "server.files.metadata", "id": "1"},
+                    timeout=5.0,
+                    expect_error=expected,
+                )
+            records = [
+                r for r in caplog.records if "Metadata not available" in r.message
+            ]
+            assert [r.levelno for r in records] == [level]
+            assert "server.files.metadata" in records[0].message
         finally:
             client.stop()
 

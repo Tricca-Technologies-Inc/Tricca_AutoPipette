@@ -621,9 +621,8 @@ class WebSocketClient:
                     if msg_id and msg_id in self._pending:
                         fut = self._pending.pop(msg_id)
                         if "error" in data:
-                            self.logger.warning(
-                                "Server error for request %s: %s", msg_id, data["error"]
-                            )
+                            # send_jsonrpc logs it: it knows the method and
+                            # whether the caller expects the error.
                             raw_error = data["error"]
                             error: dict[str, Any] = (
                                 cast("dict[str, Any]", raw_error)
@@ -716,6 +715,8 @@ class WebSocketClient:
         self,
         payload: dict[str, Any],
         timeout: float = 5.0,
+        *,
+        expect_error: bool = False,
     ) -> dict[str, Any]:
         """Send JSON-RPC request and return response synchronously.
 
@@ -725,6 +726,8 @@ class WebSocketClient:
         Args:
             payload: JSON-RPC request with "jsonrpc", "method", and "id" fields.
             timeout: Maximum time to wait for response in seconds (default: 5.0).
+            expect_error: The caller expects an error response (a cache
+                check's "not found"), so it's logged at DEBUG, not WARNING.
 
         Returns:
             JSON-RPC response dictionary.
@@ -766,12 +769,19 @@ class WebSocketClient:
             raise TimeoutError(
                 f"Timed out waiting for response to method '{method}'"
             ) from None
-        except JsonRpcError:
+        except JsonRpcError as exc:
             # Already a well-formed, structured error from the server itself
             # (see _process_message) -- let it propagate as-is rather than
             # flattening it into the generic "unexpected error" case below,
             # which would erase error_type for callers that branch on it.
             self._pending.pop(request_id, None)
+            self.logger.log(
+                logging.DEBUG if expect_error else logging.WARNING,
+                "Server error for %s (request %s): %s",
+                payload.get("method", "unknown"),
+                request_id,
+                exc.error,
+            )
             raise
         except Exception as e:
             self._pending.pop(request_id, None)
