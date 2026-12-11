@@ -89,6 +89,12 @@ The highest raw Z (closest to 0) at which the tip clears every plate and
 drawer. The tip is safe when raw Z ≤ `z_safe`. Defaults to 0.0 (D18). Owned
 by the Klipper config.
 
+**`travel_z`** (XY travel height):
+The raw Z `move` and `move_loc` raise the tip to before an XY move, and below
+which an XY `move_rel` is refused (issue #297). A gantry config field, default
+0, chosen by the operator to clear the tallest labware. Independent of
+`z_safe` and may be lower than it; plate moves keep `z_safe`.
+
 **P axis**:
 The pipette plunger (`pipette_stepper`) bound as G-code axis **P**, homed
 with `G28 P` and, in stage 2, moved with absolute `G1 P…`, alone or together

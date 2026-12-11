@@ -25,6 +25,8 @@ from tricca_autopipette.daemon.service import RunStatus
 def _set_homed(plane: LiveControlPlane, *, homed: bool = True) -> None:
     assert isinstance(plane.service.moonraker_state, FakeMoonrakerState)
     plane.service.moonraker_state.set_homed(homed)
+    # Just homed: the tip is at Z0, above the XY travel height (issue #297).
+    plane.service.moonraker_state.positions = {"Z": 0.0} if homed else {}
 
 
 class TestMoveEndpoint:
@@ -159,6 +161,20 @@ class TestMoveRelEndpoint:
             kiosk_client.post("/move_rel", json={"x": 1.0, "jog": True})
 
         assert spy.call_args.kwargs == {"jog": True}
+
+    def test_an_xy_jog_below_the_travel_height_is_refused(
+        self, kiosk_client: TestClient, live_control_plane: LiveControlPlane
+    ) -> None:
+        # Issue #297: the jog feedback line shows the daemon's message.
+        _set_homed(live_control_plane)
+        state = live_control_plane.service.moonraker_state
+        assert isinstance(state, FakeMoonrakerState)
+        state.positions = {"Z": 50.0}
+
+        response = kiosk_client.post("/move_rel", json={"x": 1.0, "y": 0.0, "z": 0.0})
+
+        assert response.status_code == 409
+        assert response.json()["detail"].startswith("Raise the tip first")
 
     def test_all_zero_offsets_is_a_200_not_an_error(
         self, kiosk_client: TestClient, live_control_plane: LiveControlPlane

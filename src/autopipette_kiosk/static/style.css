@@ -932,7 +932,8 @@ details[open] > .settings-summary > .icon { transform: rotate(90deg); }
 .settings-label { display: flex; flex-direction: column; }
 .settings-label > span:first-child { font-size: var(--text-md); color: var(--text); }
 .settings-key { font-family: var(--mono); font-weight: 400; font-size: var(--text-sm); color: var(--muted); overflow-wrap: anywhere; }
-.settings-readonly { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--gap); }
+.settings-readonly { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--gap); }
+.settings-readonly .hint { flex-basis: 100%; }
 .settings-value { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .settings-field-line { display: flex; align-items: center; gap: 8px; }
 .settings-field-line .input { flex: 1; min-width: 0; }

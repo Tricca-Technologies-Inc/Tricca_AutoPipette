@@ -265,7 +265,7 @@ def _leading_comment(lines: list[str]) -> str:
 
 # The safeties `set_safety` can turn off (issue #309). descent_check is
 # Klipper's I2 interlock (plate-macros.cfg's `_SAFETY`); the rest are tapd's.
-SAFETIES = ("descent_check", "drawer_check", "z_max")
+SAFETIES = ("descent_check", "drawer_check", "z_max", "xy_travel_height")
 
 _dry_run: ContextVar[bool] = ContextVar("dry_run", default=False)
 
@@ -276,6 +276,14 @@ class RunAlreadyActiveError(Exception):
 
 class SafetyOffError(Exception):
     """Raised when a run is requested while a safety is turned off (#309)."""
+
+
+class TipBelowTravelHeightError(ValueError):
+    """Raised for an XY jog with the tip below ``travel_z`` or at unknown Z (#297).
+
+    A ``ValueError`` so validation reports it as before; its own type lets
+    the kiosk answer 409, a precondition the operator clears, not a bad value.
+    """
 
 
 class RunCancelledError(Exception):
@@ -1475,16 +1483,42 @@ class AutoPipetteService:
         lowered to it. ``z_safe`` not discovered raises to Z0.
         """
         z_safe = self.axis_config.z_safe or 0.0
-        state = self.moonraker_state
-        z = None
-        if (
-            not self.gcode_manager.is_batch_mode
-            and state is not None
-            and "z" in state.homed_axes
-        ):
-            z = state.axis_position("Z")
+        z = None if self.gcode_manager.is_batch_mode else self._live_z()
         if z is None or z > z_safe:
             self._autopipette.raise_tip(z_safe)
+
+    def _live_z(self) -> float | None:
+        """Live raw Z from ``gcode_move``, or None if Z isn't homed or known.
+
+        Returns:
+            The live Z (mm), or None.
+        """
+        state = self.moonraker_state
+        if state is None or "z" not in state.homed_axes:
+            return None
+        return state.axis_position("Z")
+
+    def _below_travel_z(self) -> bool:
+        """Whether the tip may be below ``travel_z`` (issue #297).
+
+        Z is live ``gcode_move`` Z outside a batch, and the last Z the
+        protocol emitted inside one (unknown at its start). Unknown counts
+        as below. Always False while the ``xy_travel_height`` safety is off.
+
+        Returns:
+            True if Z is unknown or lower than ``travel_z`` (raw Z larger).
+        """
+        ap = self._autopipette
+        if not ap.xy_travel_height:
+            return False
+        z = ap.z_now if self.gcode_manager.is_batch_mode else self._live_z()
+        return z is None or z > ap.gantry.travel_z
+
+    def _raise_to_travel_z(self) -> None:
+        """Raise the tip to ``travel_z`` before an XY move, if it may be below."""
+        if self._below_travel_z():
+            ap = self._autopipette
+            ap.raise_tip(ap.gantry.travel_z, before="an XY move")
 
     @staticmethod
     def _plate_offset(offset: str) -> float:
@@ -1703,6 +1737,8 @@ class AutoPipetteService:
         # their own, higher-level action -- logging every move would
         # duplicate or drown those out.
         autopipette.note_action(f"Moving to {target}")
+        if args.x is not None or args.y is not None:
+            self._raise_to_travel_z()
         autopipette.move_axes(x=args.x, y=args.y, z=args.z)
         self.output_gcode(autopipette.get_gcode())
         return CommandResult(ok=True, message=f"Moving to {target}")
@@ -1744,6 +1780,7 @@ class AutoPipetteService:
             f"Moving to '{args.name_loc}' "
             f"(X:{coor.x:.2f} Y:{coor.y:.2f} Z:{coor.z:.2f})"
         )
+        self._raise_to_travel_z()
         autopipette.move_to(coor)
         self.output_gcode(autopipette.get_gcode())
         return CommandResult(
@@ -1774,6 +1811,8 @@ class AutoPipetteService:
             NotHomedError: If the pipette is not homed (checked before the
                 all-zero-offset no-op case, unlike the pre-Phase-3 behavior --
                 see ``require_homed``'s docstring).
+            TipBelowTravelHeightError: An XY offset with the tip below
+                ``travel_z`` or at an unknown Z (issue #297).
         """  # ruff: ignore[extraneous-docstring-exception]
         # Exact sentinel check, not an arithmetic result: args.x/y/z are the
         # literal user-supplied offsets (default 0.0 when omitted), and an
@@ -1786,6 +1825,11 @@ class AutoPipetteService:
         ):
             return CommandResult(
                 ok=False, message="No movement — all offsets are zero."
+            )
+        if (args.x != 0 or args.y != 0) and self._below_travel_z():
+            raise TipBelowTravelHeightError(
+                "Raise the tip first: it is below the XY travel height "
+                f"(Z{self._autopipette.gantry.travel_z:g}) or its height is unknown."
             )
 
         autopipette = self._autopipette
@@ -2243,8 +2287,10 @@ class AutoPipetteService:
         one is off, ``run.start`` is refused and the G-code header says so.
 
         Args:
-            name: ``z_max`` (the Z travel bound) or ``drawer_check`` (the
-                drawer-stop check).
+            name: ``z_max`` (the Z travel bound), ``drawer_check`` (the
+                drawer-stop check), ``xy_travel_height`` (the raise to
+                ``travel_z`` before an XY move) or ``descent_check``
+                (Klipper's I2).
             enabled: True to turn it on, False to turn it off.
 
         Returns:
@@ -2326,6 +2372,7 @@ class AutoPipetteService:
         self._autopipette.location_manager.drawer_check = "drawer_check" not in off
         # Klipper enforces it; the domain only names it in the G-code header.
         self._autopipette.descent_check = "descent_check" not in off
+        self._autopipette.xy_travel_height = "xy_travel_height" not in off
 
     @refuse_while_running
     def load_pipette(self, filename: str) -> CommandResult:
@@ -4819,6 +4866,7 @@ class AutoPipetteService:
                 self._sync_plunger()
                 self._seed_drawer_model()
                 self._reset_dip_trackers()
+                self._autopipette.z_now = None  # unknown at protocol start
                 for line in commands:
                     self._dispatch_protocol_line(line)
                 # Held from here until the upload has started the print, so
@@ -5108,6 +5156,7 @@ class AutoPipetteService:
                 self._sync_plunger()
                 self._seed_drawer_model()
                 self._reset_dip_trackers()
+                self._autopipette.z_now = None  # unknown at protocol start
                 interlock = self._interlock_model()
                 boxes = self._autopipette.location_manager.tipbox_manager.boxes
                 left = {name: box.remaining for name, box in boxes.items()}

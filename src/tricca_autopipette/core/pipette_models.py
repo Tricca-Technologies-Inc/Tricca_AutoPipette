@@ -241,6 +241,15 @@ class GantryKinematics(BaseModel):
     z_min: float = Field(default=0.0, description="Lowest allowed Z target in mm")
     z_max: float | None = Field(default=None, description="Highest allowed Z target")
 
+    # The raw Z `move`/`move_loc` raise the tip to before an XY move (issue
+    # #297); 0 is home, larger is lower. Independent of Klipper's z_safe.
+    travel_z: float = Field(
+        default=0.0,
+        ge=0,
+        description="Z the tip travels at between XY moves, in mm (0 = home, "
+        "larger = lower); must clear the tallest labware",
+    )
+
     # After a tip goes into the waste the head parks clear of the deck and
     # re-homes Z, so a Z step skipped during the eject doesn't carry into
     # the next transfer (Scott's Tyson tuning). None / False turn them off.
@@ -260,12 +269,17 @@ class GantryKinematics(BaseModel):
             The validated model.
 
         Raises:
-            ValueError: If an axis's ``_min`` is at or above its ``_max``.
+            ValueError: If an axis's ``_min`` is at or above its ``_max``, or
+                ``travel_z`` is past ``z_max``.
         """
         for axis in "xyz":
             lo, hi = self.limits(axis)
             if hi is not None and lo >= hi:
                 raise ValueError(f"{axis}_min ({lo}) must be below {axis}_max ({hi})")
+        if self.z_max is not None and self.travel_z > self.z_max:
+            raise ValueError(
+                f"travel_z ({self.travel_z}) must not be past z_max ({self.z_max})"
+            )
         return self
 
     def limits(self, axis: str) -> tuple[float, float | None]:

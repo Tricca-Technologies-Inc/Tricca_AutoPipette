@@ -96,6 +96,8 @@ class TestMoveSomeAxes:
     def _homed(self, service: AutoPipetteService) -> None:
         assert isinstance(service.moonraker_state, FakeMoonrakerState)
         service.moonraker_state.set_homed(True)
+        # At the XY travel height, so no raise (issue #297).
+        service.moonraker_state.positions = {"Z": 0.0}
 
     def test_only_x_moves_only_x(self, service: AutoPipetteService) -> None:
         gcode = _moves(service, lambda: service.move(MoveArgs(x=222.0, y=None, z=None)))
@@ -276,6 +278,7 @@ class TestMoveRel:
     def test_succeeds_when_homed(self, service: AutoPipetteService) -> None:
         assert isinstance(service.moonraker_state, FakeMoonrakerState)
         service.moonraker_state.set_homed(True)
+        service.moonraker_state.positions = {"Z": 0.0}  # XY jogs need it
 
         result = service.move_rel(MoveRelArgs(x=5.0, y=0.0, z=2.0))
 
@@ -292,6 +295,7 @@ class TestMoveRel:
         # Scott's 29f93fb: protocol speeds made touchscreen jogging jerky.
         assert isinstance(service.moonraker_state, FakeMoonrakerState)
         service.moonraker_state.set_homed(True)
+        service.moonraker_state.positions = {"Z": 0.0}  # XY jogs need it
         gantry = service._autopipette.gantry
         gantry.speed_xy, gantry.speed_z = 38000.0, 12000.0
 

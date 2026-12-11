@@ -390,13 +390,18 @@ class RemoteTapShell(Cmd):
         """Turn a safety off for maintenance, or on: safety <name> on|off.
 
         ``descent_check`` is Klipper's I2 descent interlock, ``drawer_check``
-        the drawer-stop check, ``z_max`` the Z travel bound. Runtime only (a
-        ``tapd`` restart, or a Klipper restart for ``descent_check``, turns it
-        back on); ``run`` is refused while any is off.
+        the drawer-stop check, ``z_max`` the Z travel bound,
+        ``xy_travel_height`` the raise to ``travel_z`` before ``move``/
+        ``move_loc`` and the refusal of an XY ``move_rel`` below it. Runtime
+        only (a ``tapd`` restart, or a Klipper restart for ``descent_check``,
+        turns it back on); ``run`` is refused while any is off.
         """
         args = statement.arg_list
         if len(args) != 2 or args[1] not in {"on", "off"}:
-            self.perror("Usage: safety <descent_check|drawer_check|z_max> on|off")
+            self.perror(
+                "Usage: safety <descent_check|drawer_check|z_max|xy_travel_height> "
+                "on|off"
+            )
             return
         self._call_and_print(self.requests.set_safety(args[0], args[1] == "on"))
 
