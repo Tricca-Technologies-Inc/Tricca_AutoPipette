@@ -159,6 +159,22 @@ Options:
                         liquid profile)
 ```
 
+### `plunger_jog`
+
+```
+Usage: plunger_jog [-h] volume_ul
+
+Move the plunger by a volume, in place (no X/Y/Z move): positive aspirates,
+negative dispenses. The travel is the active pipette's curve for that volume.
+Afterwards the tip's contents are unknown.
+
+Positional Arguments:
+  volume_ul   Volume in μL (positive aspirates, negative dispenses)
+
+Options:
+  -h, --help  show this help message and exit
+```
+
 ### `dispense`
 
 ```
