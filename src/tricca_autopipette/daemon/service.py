@@ -1514,11 +1514,15 @@ class AutoPipetteService:
         z = ap.z_now if self.gcode_manager.is_batch_mode else self._live_z()
         return z is None or z > ap.gantry.travel_z
 
-    def _raise_to_travel_z(self) -> None:
-        """Raise the tip to ``travel_z`` before an XY move, if it may be below."""
+    def _raise_to_travel_z(self, *, jog: bool = False) -> None:
+        """Raise the tip to ``travel_z`` before an XY move, if it may be below.
+
+        Args:
+            jog: Raise at the gantry's jog Z speed (issue #368).
+        """
         if self._below_travel_z():
             ap = self._autopipette
-            ap.raise_tip(ap.gantry.travel_z, before="an XY move")
+            ap.raise_tip(ap.gantry.travel_z, before="an XY move", jog=jog)
 
     @staticmethod
     def _plate_offset(offset: str) -> float:
@@ -1738,8 +1742,8 @@ class AutoPipetteService:
         # duplicate or drown those out.
         autopipette.note_action(f"Moving to {target}")
         if args.x is not None or args.y is not None:
-            self._raise_to_travel_z()
-        autopipette.move_axes(x=args.x, y=args.y, z=args.z)
+            self._raise_to_travel_z(jog=args.jog)
+        autopipette.move_axes(x=args.x, y=args.y, z=args.z, jog=args.jog)
         self.output_gcode(autopipette.get_gcode())
         return CommandResult(ok=True, message=f"Moving to {target}")
 
@@ -1780,8 +1784,8 @@ class AutoPipetteService:
             f"Moving to '{args.name_loc}' "
             f"(X:{coor.x:.2f} Y:{coor.y:.2f} Z:{coor.z:.2f})"
         )
-        self._raise_to_travel_z()
-        autopipette.move_to(coor)
+        self._raise_to_travel_z(jog=args.jog)
+        autopipette.move_to(coor, jog=args.jog)
         self.output_gcode(autopipette.get_gcode())
         return CommandResult(
             ok=True,

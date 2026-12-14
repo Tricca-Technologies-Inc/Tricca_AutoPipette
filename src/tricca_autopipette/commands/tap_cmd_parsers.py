@@ -131,11 +131,14 @@ class MoveArgs:
         x: X-coordinate in millimeters, or None to leave X where it is.
         y: Y-coordinate in millimeters, or None to leave Y where it is.
         z: Z-coordinate in millimeters, or None to leave Z where it is.
+        jog: Move at the gantry's jog speeds rather than its protocol speeds,
+            the travel-height raise included (the kiosk's Go, issue #368).
     """
 
     x: float | None
     y: float | None
     z: float | None
+    jog: bool = False
 
 
 @dataclass
@@ -148,12 +151,15 @@ class MoveLocArgs:
         col: Optional column index for plate locations.
         well: Optional well name (``A1``) for plate locations, instead of
             row/col (issue #292).
+        jog: Move at the gantry's jog speeds rather than its protocol speeds,
+            the travel-height raise included (the kiosk's Go, issue #368).
     """
 
     name_loc: str
     row: int | None
     col: int | None
     well: str | None = None
+    jog: bool = False
 
 
 @dataclass
@@ -677,6 +683,11 @@ class TAPCmdParsers:
     parser_move.add_argument("x", type=axis_or_stay, help="X-coordinate in mm, or -")
     parser_move.add_argument("y", type=axis_or_stay, help="Y-coordinate in mm, or -")
     parser_move.add_argument("z", type=axis_or_stay, help="Z-coordinate in mm, or -")
+    parser_move.add_argument(
+        "--jog",
+        action="store_true",
+        help="Move at the gantry's jog speeds (jog_speed_xy/jog_speed_z)",
+    )
 
     parser_move_loc: Cmd2ArgumentParser = Cmd2ArgumentParser(
         description="Move to a named location."
@@ -693,6 +704,11 @@ class TAPCmdParsers:
         default=None,
         type=str,
         help="Well name, e.g. A1 (for plate locations; instead of --row/--col)",
+    )
+    parser_move_loc.add_argument(
+        "--jog",
+        action="store_true",
+        help="Move at the gantry's jog speeds (jog_speed_xy/jog_speed_z)",
     )
 
     parser_move_rel: Cmd2ArgumentParser = Cmd2ArgumentParser(

@@ -217,6 +217,7 @@ class MoveRequest(BaseModel):
     x: float | None = None
     y: float | None = None
     z: float | None = None
+    jog: bool = False
 
 
 class MoveLocRequest(BaseModel):
@@ -226,6 +227,7 @@ class MoveLocRequest(BaseModel):
     row: int | None = None
     col: int | None = None
     well: str | None = None
+    jog: bool = False
 
 
 class MoveRelRequest(BaseModel):
@@ -683,7 +685,7 @@ async def move(req: MoveRequest) -> MoveResult:
     try:
         response = await asyncio.to_thread(
             _control_client.send_jsonrpc,
-            _control_requests.move(MoveArgs(x=req.x, y=req.y, z=req.z)),
+            _control_requests.move(MoveArgs(x=req.x, y=req.y, z=req.z, jog=req.jog)),
         )
     except (RuntimeError, TimeoutError) as exc:
         raise _translate_daemon_error(exc) from exc
@@ -714,7 +716,11 @@ async def move_loc(req: MoveLocRequest) -> MoveResult:
             _control_client.send_jsonrpc,
             _control_requests.move_loc(
                 MoveLocArgs(
-                    name_loc=req.name_loc, row=req.row, col=req.col, well=req.well
+                    name_loc=req.name_loc,
+                    row=req.row,
+                    col=req.col,
+                    well=req.well,
+                    jog=req.jog,
                 )
             ),
         )

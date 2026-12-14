@@ -397,7 +397,9 @@
       }
     }
     if (plateTargets.length) loadPlates();
-    if (Object.keys(target).length && !(await postMove('/move', target, feedback))) return;
+    // jog: the gantry's slower jog speeds, raise included (issue #368).
+    if (Object.keys(target).length
+        && !(await postMove('/move', { ...target, jog: true }, feedback))) return;
     clearCoords();
   });
 
@@ -527,7 +529,7 @@
       loadPlates();
       return;
     }
-    const body = { name_loc: name };
+    const body = { name_loc: name, jog: true };
     if (pickedWell) body.well = pickedWell;
     postMove('/move_loc', body, document.getElementById('moveLocFeedback'));
   });
