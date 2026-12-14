@@ -862,6 +862,17 @@ html.disconnected #statusPill { filter: grayscale(1); }
   white-space: nowrap;
 }
 .deck-tile-sub { font-size: var(--text-sm); color: var(--muted); white-space: nowrap; }
+/* A drawer not at the location's stop (#152): words in a dashed amber
+   outline, never red (red is STOP and faults). */
+.deck-tile-flag, .deck-drawer-note {
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--warn-text);
+  border: 1px dashed var(--warn-text);
+  border-radius: var(--radius);
+  padding: 0 4px;
+}
+.deck-tile-flag { white-space: nowrap; }
 
 /* Spatial map, when the rig sets no deck_grid: a 40x40 cm square with the
    machine origin at its top-right corner (deck.js's toPercent). A tile's

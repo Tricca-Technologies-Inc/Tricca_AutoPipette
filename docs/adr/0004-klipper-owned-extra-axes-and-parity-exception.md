@@ -79,6 +79,16 @@ limits:
 including its `--rel` jog, `plates_out` and `plates`) are no longer exempt
 from client parity; the rest of #152 stays deferred.
 
+*Amendment (2026-12-14, #152):* the D30 exception is closed. The Deck page
+shows a drawer-linked location's drawer, stop, the stop's mm and the drawer's
+live position, and marks a tile whose drawer is not at its stop (read-only;
+pipetting moves the drawer itself, #324). Single homing targets
+(`home plates`, `home <plate>`, `home pipette`) are reachable from the
+kiosk's Commands page. Editing locations, drawer stops included, is
+technician-only, with `tap`'s `set_config` or by hand, never from the kiosk:
+stops are measured at commissioning (D38's Settings editing is dropped). The
+plunger display is tracked in #372, until a rig runs stage 2.
+
 **4. Context: the EBB42 toolboard is deferred (addendum D35).** Rev L moved
 the plunger and servo onto an EBB42 CAN board. The owner deferred that: the
 plunger (`pipette_stepper`) and servo stay on the M8P on today's pins, with no

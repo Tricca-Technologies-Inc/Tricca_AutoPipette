@@ -6,7 +6,7 @@
 // location is a labelled button; tapping one opens its details in the panel
 // on the right, where a tipbox also shows its tips and "Edit tips" (#286).
 //
-// Two data sources, both already exposed elsewhere -- no new deck logic
+// Three data sources, all already exposed elsewhere -- no new deck logic
 // lives in daemon/service.py, matching the Client parity rule:
 //   - GET /locations (new, issue #87): a thin proxy over config.list_locations,
 //     the same data cli/report_tables.py's build_locations_table renders as
@@ -15,6 +15,9 @@
 //   - GET /tips (issue #17, already used by tips.js): TipBoxManager.describe's
 //     per-box payload, reused here as a second, smaller, non-interactive
 //     renderer (no tap-to-toggle -- the Tips page owns editing).
+//   - GET /plates (issue #215, shared with move.js): each plate's live
+//     position and nearest stop (worked out by tapd), for a drawer-linked
+//     location (#152). Refetched whenever /ws/status's plate_axes changes.
 (() => {
   // The physical deck is roughly centered inside a 40cm x 40cm square, with
   // the machine's coordinate origin (0,0) at the square's top-right corner
@@ -38,11 +41,18 @@
     };
   }
 
+  // GET /plates rows by plate name; a drawer is named after its plate.
+  let platesByName = {};
+  let shown = false;
+  let lastAxes = '';
+
   // ── data loading ─────────────────────────────────────────────────────────
   async function loadDeck() {
+    shown = true;
     const [locationsResult, tipsByName] = await Promise.all([
       loadLocations(),
       loadTipsByName(),
+      loadPlates(),
     ]);
 
     const placed = locationsResult.locations.filter(loc => loc.x != null && loc.y != null);
@@ -100,6 +110,54 @@
     }
     return byName;
   }
+
+  async function loadPlates() {
+    try {
+      const res = await fetch('/plates');
+      const result = await res.json();
+      const rows = (res.ok && result.ok && result.data.plates) || [];
+      platesByName = Object.fromEntries(rows.map(p => [p.name, p]));
+    } catch (e) {
+      platesByName = {};
+    }
+  }
+
+  // A drawer-linked location's drawer (#152): its plate row (undefined if
+  // tapd reports none) and whether the drawer sits at the location's stop.
+  function drawerState(loc) {
+    if (!loc.drawer) return null;
+    const plate = platesByName[loc.drawer];
+    return { plate, atStop: !!plate && plate.homed && plate.stop === loc.stop };
+  }
+
+  // Written, not colour alone: "Not at stop" on the tile (#152).
+  function renderFlag(button, loc) {
+    button.querySelector('.deck-tile-flag')?.remove();
+    const state = drawerState(loc);
+    if (!state || !state.plate || state.atStop) return;
+    const flag = document.createElement('span');
+    flag.className = 'deck-tile-flag';
+    flag.textContent = 'Not at stop';
+    button.appendChild(flag);
+  }
+
+  // A plate moved or (un)homed: refresh the marks and any open details.
+  async function refreshDrawers() {
+    await loadPlates();
+    document.querySelectorAll('.deck-tile, .deck-slot-content').forEach(button => {
+      const loc = button.deckLocation;
+      if (!loc || !loc.drawer) return;
+      renderFlag(button, loc);
+      if (button.classList.contains('selected')) selectTile(loc, button.deckTipbox);
+    });
+  }
+
+  App.onStatus(data => {
+    const axes = JSON.stringify(data.plate_axes || {});
+    if (axes === lastAxes) return;
+    lastAxes = axes;
+    if (shown) refreshDrawers();
+  });
 
   // ── slot grid (deck_grid) ────────────────────────────────────────────────
   // n edges make n + 1 bands; a location is in the band its origin lies in.
@@ -165,6 +223,9 @@
       sub.textContent = tipsLeft(tipbox);
       button.appendChild(sub);
     }
+    renderFlag(button, loc);
+    button.deckLocation = loc;
+    button.deckTipbox = tipbox;
     button.addEventListener('click', () => selectTile(loc, tipbox));
     return button;
   }
@@ -248,6 +309,25 @@
     );
     if (loc.details) info.appendChild(line('deck-info-details', loc.details));
 
+    // Read-only (#152): pipetting moves the drawer to the stop itself (#324).
+    const drawer = drawerState(loc);
+    if (drawer) {
+      const plate = drawer.plate;
+      const mm = plate && plate.stops ? plate.stops[loc.stop] : undefined;
+      const known = plate && plate.homed && typeof plate.position === 'number';
+      info.append(
+        row('Drawer', loc.drawer),
+        row('Stop', mm == null ? loc.stop : `${loc.stop} (${mm} mm)`),
+        row('Now', known
+          ? `${+plate.position.toFixed(2)} mm (${plate.stop || 'no stop'})`
+          : 'unknown'),
+      );
+      if (plate && !drawer.atStop) {
+        info.appendChild(line('deck-drawer-note',
+          'Not at its stop: pipetting here moves it there first.'));
+      }
+    }
+
     if (loc.type === 'TipBox') {
       // Edit tips sits under the name, so it is on screen without scrolling.
       const edit = document.createElement('button');
@@ -260,5 +340,5 @@
     }
   }
 
-  App.registerPage('deck', { onShow: loadDeck });
+  App.registerPage('deck', { onShow: loadDeck, onHide: () => { shown = false; } });
 })();
