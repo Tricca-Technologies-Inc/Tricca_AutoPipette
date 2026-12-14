@@ -167,7 +167,7 @@ def test_go_sends_only_the_typed_axes_with_no_live_position(
     with page.expect_request("**/move") as request:
         page.click("#moveAbsGoBtn")
 
-    assert request.value.post_data_json == {"z": 5}
+    assert request.value.post_data_json == {"z": 5, "jog": True}
 
 
 def test_a_refused_move_keeps_the_typed_values(
@@ -310,7 +310,11 @@ def test_location_go_sends_the_picked_well(
     with page.expect_request("**/move_loc") as request:
         page.click("#moveLocGoBtn")
 
-    assert request.value.post_data_json == {"name_loc": "plate_a", "well": "A3"}
+    assert request.value.post_data_json == {
+        "name_loc": "plate_a",
+        "jog": True,
+        "well": "A3",
+    }
 
 
 def test_go_refuses_a_field_that_is_not_a_number(

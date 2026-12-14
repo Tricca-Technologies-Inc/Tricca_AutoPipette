@@ -44,7 +44,7 @@ Options:
 ### `move`
 
 ```
-Usage: move [-h] x y z
+Usage: move [-h] [--jog] x y z
 
 Move to absolute XYZ coordinates. At least one axis is required; '-' leaves an
 axis where it is, so 'move 222 - -' moves only X.
@@ -56,12 +56,13 @@ Positional Arguments:
 
 Options:
   -h, --help  show this help message and exit
+  --jog       Move at the gantry's jog speeds (jog_speed_xy/jog_speed_z)
 ```
 
 ### `move_loc`
 
 ```
-Usage: move_loc [-h] [--row ROW] [--col COL] [--well WELL] name_loc
+Usage: move_loc [-h] [--row ROW] [--col COL] [--well WELL] [--jog] name_loc
 
 Move to a named location.
 
@@ -74,6 +75,7 @@ Options:
   --col COL    Column index (for plate locations)
   --well WELL  Well name, e.g. A1 (for plate locations; instead of
                --row/--col)
+  --jog        Move at the gantry's jog speeds (jog_speed_xy/jog_speed_z)
 ```
 
 ### `move_rel`
