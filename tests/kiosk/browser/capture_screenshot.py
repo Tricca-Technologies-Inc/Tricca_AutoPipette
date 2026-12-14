@@ -248,6 +248,15 @@ def _plunger_jog(rig: Rig) -> None:
     rig.page.locator("#movePlungerCard").scroll_into_view_if_needed()
 
 
+def _shake(rig: Rig) -> None:
+    """The Outputs view's Shake card, filled in (issue #379)."""
+    rig.page.click('.move-view-btn[data-view="outputs"]')
+    rig.page.fill("#shakeFreq", "1")
+    rig.page.fill("#shakeRadius", "5")
+    rig.page.fill("#shakeSeconds", "30")
+    rig.page.locator("#shakeCard").scroll_into_view_if_needed()
+
+
 def _no_plates(rig: Rig) -> None:
     rig.machine.axis_config = AxisConfig()  # type: ignore[misc]
 
@@ -412,6 +421,7 @@ STATES: dict[str, State] = {
     ),
     "plunger_jog": State("move", before=_plunger, after=_plunger_jog),
     "move_outputs": State("move", after=_click('.move-view-btn[data-view="outputs"]')),
+    "move_shake": State("move", after=_shake),
     # Config locked by a run.
     "locked_tips": State("tips", daemon=_run()),
     "locked_settings": State("settings", daemon=_run()),
@@ -471,6 +481,9 @@ def _populate(plane: LiveControlPlane) -> None:
         z_safe=0.0,
         park_tol=0.1,
         outputs=(Output("nitrogen", "output_pin"), Output("fan", "fan_generic")),
+        limit_velocity=50.0,
+        limit_accel=500.0,
+        plate_shake=True,
     )
     state.output_values = {"nitrogen": 1.0, "fan": 0.4}
     state.homed_plates = set(names)

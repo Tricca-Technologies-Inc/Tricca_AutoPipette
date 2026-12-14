@@ -114,6 +114,7 @@ _COMMANDS: list[_CommandDoc] = [
     _CommandDoc("move_loc", parser=TAPCmdParsers.parser_move_loc),
     _CommandDoc("move_rel", parser=TAPCmdParsers.parser_move_rel),
     _CommandDoc("plate_move", parser=TAPCmdParsers.parser_plate_move),
+    _CommandDoc("plate_shake", parser=TAPCmdParsers.parser_plate_shake),
     _CommandDoc(
         "plates_out",
         manual_usage=(

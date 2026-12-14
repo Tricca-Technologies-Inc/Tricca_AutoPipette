@@ -36,6 +36,7 @@ from tricca_autopipette.commands.tap_cmd_parsers import (
     MoveLocArgs,
     MoveRelArgs,
     PlateMoveArgs,
+    PlateShakeArgs,
     PlungerJogArgs,
     ResetTipsArgs,
     SetTipsArgs,
@@ -249,6 +250,16 @@ class PlateMoveRequest(BaseModel):
     target: str
     speed: float | None = None
     rel: bool = False
+
+
+class PlateShakeRequest(BaseModel):
+    """Request body for `POST /plate_shake` (mirrors `PlateShakeArgs`)."""
+
+    plate: str
+    freq: float
+    radius: float
+    seconds: float | None = None
+    minutes: float | None = None
 
 
 class PlungerJogRequest(BaseModel):
@@ -813,6 +824,22 @@ async def plate_move(req: PlateMoveRequest) -> MoveResult:
                 plate=req.plate, target=req.target, speed=req.speed, rel=req.rel
             )
         )
+    )
+
+
+@app.post("/plate_shake", response_model=MoveResult)
+async def plate_shake(req: PlateShakeRequest) -> MoveResult:
+    """Shake a plate drawer via `movement.plate_shake` (issue #379).
+
+    The Move page's Shake card. Routing only; the daemon checks the
+    duration, range, speed and acceleration limits and homing. Its Stop is
+    `POST /run/cancel`, which cancels the shake's print.
+
+    Returns:
+        The shake's message.
+    """
+    return await _send_move(
+        _control_requests.plate_shake(PlateShakeArgs(**req.model_dump()))
     )
 
 

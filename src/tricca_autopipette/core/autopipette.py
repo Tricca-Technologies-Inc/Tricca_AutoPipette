@@ -741,6 +741,19 @@ class AutoPipette:
         self.note_action(f"Moving {plate} to {pos:g} mm")
         self.gcode_buffers.add(self.gcode_commands.plate_move(plate, pos, speed=speed))
 
+    def plate_shake(self, plate: str, freq: float, radius: float) -> None:
+        """Shake a plate drawer for one cycle with ``PLATE_SHAKE`` (issue #379).
+
+        Klipper's macro carries the same interlock as ``PLATE_MOVE`` and
+        checks the limits and range itself.
+
+        Args:
+            plate: Plate name (``plate1``...).
+            freq: Frequency (Hz).
+            radius: Amplitude either side of the current position (mm).
+        """
+        self.gcode_buffers.add(self.gcode_commands.plate_shake(plate, freq, radius))
+
     def raise_tip(
         self, z: float, before: str = "a plate move", *, jog: bool = False
     ) -> None:

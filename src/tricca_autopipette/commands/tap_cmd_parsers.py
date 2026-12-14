@@ -200,6 +200,25 @@ class PlateMoveArgs:
 
 
 @dataclass
+class PlateShakeArgs:
+    """Arguments for the ``plate_shake`` command (issue #379).
+
+    Attributes:
+        plate: Plate name (``plate1``...) or its axis letter.
+        freq: Frequency in Hz.
+        radius: Amplitude either side of the drawer's middle, in mm.
+        seconds: Duration in seconds, added to ``minutes``.
+        minutes: Duration in minutes, added to ``seconds``.
+    """
+
+    plate: str
+    freq: float
+    radius: float
+    seconds: float | None = None
+    minutes: float | None = None
+
+
+@dataclass
 class PlungerJogArgs:
     """Arguments for the ``plunger_jog`` command (issue #377).
 
@@ -768,6 +787,33 @@ class TAPCmdParsers:
         "--rel",
         action="store_true",
         help="Move by target mm from the current position (negative = in)",
+    )
+
+    parser_plate_shake: Cmd2ArgumentParser = Cmd2ArgumentParser(
+        description=(
+            "Mix by shaking a plate drawer in a sinusoid about the middle of its "
+            "travel, then move it back to where it was. Needs Z and the plate "
+            "homed; raises the tip to z_safe first. --seconds and --minutes "
+            "add up; rounded to whole cycles."
+        )
+    )
+    parser_plate_shake.add_argument(
+        "plate", type=str, help="Plate name (plate1...) or its axis letter"
+    )
+    parser_plate_shake.add_argument(
+        "--freq", required=True, type=finite_float, help="Frequency in Hz"
+    )
+    parser_plate_shake.add_argument(
+        "--radius",
+        required=True,
+        type=finite_float,
+        help="Amplitude either side of the middle, in mm",
+    )
+    parser_plate_shake.add_argument(
+        "--seconds", default=None, type=finite_float, help="Duration in seconds"
+    )
+    parser_plate_shake.add_argument(
+        "--minutes", default=None, type=finite_float, help="Duration in minutes"
     )
 
     parser_plunger_jog: Cmd2ArgumentParser = Cmd2ArgumentParser(

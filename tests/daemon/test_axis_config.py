@@ -68,7 +68,17 @@ class TestParseAxisConfig:
             z_safe=0.0,
             park_tol=0.1,
             pipette=PipetteAxis("P", 2, -60.0, 0.0),
+            limit_velocity=50.0,
+            limit_accel=500.0,
         )
+
+    def test_plate_shake_is_available_only_with_klippers_macro(self) -> None:
+        # Issue #379: configfile.settings lists every section, lowercased.
+        status = klipper_status()
+        assert parse_axis_config(status).plate_shake is False
+
+        status["configfile"]["settings"]["gcode_macro plate_shake"] = {}
+        assert parse_axis_config(status).plate_shake is True
 
     def test_stage_one_plunger_has_no_limits(self) -> None:
         status = klipper_status()

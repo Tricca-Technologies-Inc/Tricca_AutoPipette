@@ -255,6 +255,7 @@ def test_extra_axis_builders_emit_the_klipper_contract() -> None:
         gc.plate_out("plate6"),
         gc.plate_out("plate6", speed=25),
         gc.plates_out(),
+        gc.plate_shake("plate2", 1.5, 5),
         gc.set_velocity_limit(accel=500),
     ]
 

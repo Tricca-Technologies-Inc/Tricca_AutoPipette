@@ -113,6 +113,28 @@ Options:
   --rel          Move by target mm from the current position (negative = in)
 ```
 
+### `plate_shake`
+
+```
+Usage: plate_shake [-h] --freq FREQ --radius RADIUS [--seconds SECONDS]
+                   [--minutes MINUTES]
+                   plate
+
+Mix by shaking a plate drawer in a sinusoid about the middle of its travel,
+then move it back to where it was. Needs Z and the plate homed; raises the tip
+to z_safe first. --seconds and --minutes add up; rounded to whole cycles.
+
+Positional Arguments:
+  plate              Plate name (plate1...) or its axis letter
+
+Options:
+  -h, --help         show this help message and exit
+  --freq FREQ        Frequency in Hz
+  --radius RADIUS    Amplitude either side of the middle, in mm
+  --seconds SECONDS  Duration in seconds
+  --minutes MINUTES  Duration in minutes
+```
+
 ### `plates_out`
 
 ```
