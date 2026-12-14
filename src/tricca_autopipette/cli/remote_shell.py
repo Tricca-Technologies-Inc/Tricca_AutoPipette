@@ -63,6 +63,7 @@ from tricca_autopipette.commands.tap_cmd_parsers import (
     PipetteArgs,
     PlateArgs,
     PlateMoveArgs,
+    PlungerJogArgs,
     ResetPlateArgs,
     ResetTipsArgs,
     SeeCalibrationArgs,
@@ -255,6 +256,13 @@ class RemoteTapShell(Cmd):
     def do_plates_out(self, _: Statement) -> None:
         """Move every plate drawer out. Needs Z and every plate homed."""
         self._call_and_print(self.requests.plates_out())
+
+    @with_argparser(TAPCmdParsers.parser_plunger_jog)  # type: ignore[arg-type]
+    def do_plunger_jog(self, args: PlungerJogArgs) -> None:
+        """Move the plunger by a volume in μL (positive aspirates)."""
+        self._call_and_print(
+            self.requests.plunger_jog(args_from_namespace(PlungerJogArgs, args))
+        )
 
     def do_plates(self, _: Statement) -> None:
         """Show each plate drawer, then the plunger: homed, position, limits."""

@@ -1,12 +1,14 @@
-"""Real-browser coverage of the Move page's read-only Plunger card (issue #372).
+"""Real-browser coverage of the Move page's Plunger card (issues #372, #377).
 
 `movement.plates`' `data["plunger"]` is covered in
-`tests/daemon/test_service_plate_commands.py` and the `plate_axes` relay in
-`tests/kiosk/test_move.py`; this file proves the card shows, hides and
-follows the live push.
+`tests/daemon/test_service_plate_commands.py`, the `plate_axes` relay and
+`/plunger_jog` in `tests/kiosk/test_move.py`; this file proves the card
+shows, hides and follows the live push, and what its jog arrows send.
 """
 
 from __future__ import annotations
+
+import re
 
 import pytest
 
@@ -129,3 +131,72 @@ def test_klipper_not_ready_reads_unknown(
 
     expect(page.locator("#plungerHomed")).to_have_text("Not homed")
     expect(page.locator("#plungerPos")).to_have_text("--")
+
+
+# ── plunger jog by volume (issue #377) ──────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("typed", "button", "sent"),
+    [
+        ("20", "#plungerUpBtn", 20),
+        ("20", "#plungerDownBtn", -20),
+        # Up uses the typed value as is, so a negative one dispenses.
+        ("-10", "#plungerUpBtn", -10),
+    ],
+)
+def test_arrows_send_the_signed_volume(
+    page: Page,
+    live_kiosk_server: LiveKioskServer,
+    live_control_plane: LiveControlPlane,
+    typed: str,
+    button: str,
+    sent: float,
+) -> None:
+    # Mid-travel, so 20 μL either way stays inside the limits.
+    _with_plunger(live_control_plane).positions = {"P": -50.0}
+    _open_move(page, live_kiosk_server)
+    page.fill("#plungerVolInput", typed)
+
+    with page.expect_request("**/plunger_jog") as request:
+        page.click(button)
+
+    assert request.value.post_data_json == {"volume_ul": sent}
+    verb = "Aspirating" if sent > 0 else "Dispensing"
+    expect(page.locator("#moveJogFeedback")).to_contain_text(verb)
+
+
+def test_arrows_wait_for_a_volume_and_a_homed_plunger(
+    page: Page, live_kiosk_server: LiveKioskServer, live_control_plane: LiveControlPlane
+) -> None:
+    fake = _with_plunger(live_control_plane, homed=False)
+    _open_move(page, live_kiosk_server)
+    arrows = page.locator(".plunger-jog-btn")
+    expect(page.locator("#plungerHomed")).to_have_text("Not homed")
+
+    page.fill("#plungerVolInput", "5")
+    expect(arrows.nth(0)).to_be_disabled()
+
+    fake.plunger_homed = True
+    _open_move(page, live_kiosk_server)
+    expect(page.locator("#plungerHomed")).to_have_text("Homed")
+    expect(arrows.nth(0)).to_be_disabled()  # nothing typed yet
+    page.fill("#plungerVolInput", "0")
+    expect(arrows.nth(1)).to_be_disabled()
+    page.fill("#plungerVolInput", "5")
+    expect(arrows.nth(0)).to_be_enabled()
+    expect(arrows.nth(1)).to_be_enabled()
+
+
+def test_a_refusal_shows_in_the_jog_feedback_line(
+    page: Page, live_kiosk_server: LiveKioskServer, live_control_plane: LiveControlPlane
+) -> None:
+    _with_plunger(live_control_plane)
+    _open_move(page, live_kiosk_server)
+    page.fill("#plungerVolInput", "1000")
+
+    page.click("#plungerUpBtn")
+
+    feedback = page.locator("#moveJogFeedback")
+    expect(feedback).to_have_class(re.compile(r"\berror\b"))
+    expect(feedback).to_contain_text("outside")

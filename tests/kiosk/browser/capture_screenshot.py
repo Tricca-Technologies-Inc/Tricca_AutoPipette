@@ -242,6 +242,12 @@ def _plunger(rig: Rig) -> None:
     rig.machine.positions["P"] = -12.4
 
 
+def _plunger_jog(rig: Rig) -> None:
+    """A volume typed into the Plunger card (issue #377)."""
+    rig.page.fill("#plungerVolInput", "10")
+    rig.page.locator("#movePlungerCard").scroll_into_view_if_needed()
+
+
 def _no_plates(rig: Rig) -> None:
     rig.machine.axis_config = AxisConfig()  # type: ignore[misc]
 
@@ -404,6 +410,7 @@ STATES: dict[str, State] = {
     "plunger_card": State(
         "move", before=_plunger, after=_scroll_to("#movePlungerCard")
     ),
+    "plunger_jog": State("move", before=_plunger, after=_plunger_jog),
     "move_outputs": State("move", after=_click('.move-view-btn[data-view="outputs"]')),
     # Config locked by a run.
     "locked_tips": State("tips", daemon=_run()),

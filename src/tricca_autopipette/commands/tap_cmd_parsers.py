@@ -199,6 +199,18 @@ class PlateMoveArgs:
     rel: bool = False
 
 
+@dataclass
+class PlungerJogArgs:
+    """Arguments for the ``plunger_jog`` command (issue #377).
+
+    Attributes:
+        volume_ul: Volume to move the plunger by, in μL, on the active
+            pipette's curve: positive aspirates, negative dispenses.
+    """
+
+    volume_ul: float
+
+
 # ===========================================================================
 # Pipetting
 # ===========================================================================
@@ -756,6 +768,20 @@ class TAPCmdParsers:
         "--rel",
         action="store_true",
         help="Move by target mm from the current position (negative = in)",
+    )
+
+    parser_plunger_jog: Cmd2ArgumentParser = Cmd2ArgumentParser(
+        description=(
+            "Move the plunger by a volume, in place (no X/Y/Z move): positive "
+            "aspirates, negative dispenses. The travel is the active pipette's "
+            "curve for that volume. Not a protocol command; afterwards the "
+            "tip's contents are unknown."
+        )
+    )
+    parser_plunger_jog.add_argument(
+        "volume_ul",
+        type=finite_float,
+        help="Volume in μL (positive aspirates, negative dispenses)",
     )
 
     # -----------------------------------------------------------------------

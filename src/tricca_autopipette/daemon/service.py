@@ -61,6 +61,7 @@ from tricca_autopipette.commands.tap_cmd_parsers import (
     PipetteArgs,
     PlateArgs,
     PlateMoveArgs,
+    PlungerJogArgs,
     ResetPlateArgs,
     ResetTipsArgs,
     SetArgs,
@@ -107,6 +108,7 @@ from tricca_autopipette.core.pipette_exceptions import (
 )
 from tricca_autopipette.core.pipette_models import (
     AbsolutePlunger,
+    FluidDisplacement,
     GantryKinematics,
     PipetteSyringeKinematics,
     ServoConfig,
@@ -1725,6 +1727,53 @@ class AutoPipetteService:
             ok=True,
             message=f"{len(rows)} plate(s).",
             data={"plates": rows, "plunger": plunger},
+        )
+
+    @refuse_print_during_run
+    @require_plunger_homed("plunger_jog")
+    @persist_tip_liquid_state
+    def plunger_jog(self, args: PlungerJogArgs) -> CommandResult:
+        """Move the plunger by a volume, where the tip is (issue #377).
+
+        The travel is the active curve's for ``|volume_ul|``
+        (:meth:`AutoPipette.operate_syringe`, the conversion pipetting
+        uses), at the pipette's aspirate or dispense speed. At stage 2 it is
+        an absolute ``G1 P`` (a target past Klipper's limits is refused,
+        never clamped), at stage 1 the relative ``MANUAL_STEPPER`` move. No
+        gantry move, so the gantry needn't be homed. tapd can't tell whether
+        the tip was in liquid, so afterwards its contents are unknown:
+        liquid may be present, amount and air gaps unknown, as after a
+        restart. A manual control, not a protocol-file command.
+
+        Args:
+            args: Signed volume in μL: positive aspirates, negative
+                dispenses.
+
+        Returns:
+            Result describing the move.
+
+        Raises:
+            ValueError: A zero or non-finite volume, or a stage-2 target
+                outside the plunger's limits.
+            NotHomedError: Stage 2 and the plunger isn't homed.
+        """  # ruff: ignore[extraneous-docstring-exception]
+        volume = args.volume_ul
+        if not math.isfinite(volume) or volume == 0:
+            raise ValueError(
+                f"Invalid volume {volume}: must be a non-zero number of μL."
+            )
+        ap = self._autopipette
+        direction = (
+            FluidDisplacement.aspiration if volume > 0 else FluidDisplacement.dispense
+        )
+        ap.operate_syringe(direction, abs(volume))
+        self.output_gcode(ap.get_gcode())
+        state = ap.state
+        state.has_liquid = True
+        state.liquid_ul = state.pre_air_gap_ul = state.post_air_gap_ul = 0.0
+        verb = "Aspirating" if volume > 0 else "Dispensing"
+        return CommandResult(
+            ok=True, message=f"{verb} {abs(volume):g} μL with the plunger."
         )
 
     @refuse_print_during_run

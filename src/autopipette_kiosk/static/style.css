@@ -686,6 +686,11 @@ html.disconnected #statusPill { filter: grayscale(1); }
 .plunger-title { font-weight: 700; }
 .plunger-pipette { font-weight: 400; color: var(--muted); font-family: var(--mono); }
 .plunger-readout { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.plunger-info { flex: 1; min-width: 0; }
+.plunger-jog { display: flex; align-items: center; gap: 6px; }
+.plunger-vol-input { width: 100px; font-family: var(--mono); font-weight: 700; }
+.plunger-jog-btn { gap: 4px; }
+.plunger-jog-btn .icon { width: 22px; height: 22px; }
 
 .step-selector { display: flex; gap: 6px; }
 .step-btn { flex: 1; }
