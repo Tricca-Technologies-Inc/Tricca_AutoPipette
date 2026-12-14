@@ -33,7 +33,11 @@ to git for it. It defaults to `$XDG_CONFIG_HOME/tricca-autopipette` (falling
 back to `~/.config/tricca-autopipette`), overridable via
 `$AUTOPIPETTE_LOCAL_DIR`. It mirrors this directory's six categories directly
 as children -- `$AUTOPIPETTE_LOCAL_DIR/{gantry,pipettes,liquids,locations,plates,protocols}/`
--- plus `system/`, which behaves differently (see below).
+-- plus `system/`, which behaves differently (see below). Every `tapd`
+start (and `tapd --init-local-config`) creates whichever of those seven
+folders is missing, with the local root's own permissions (so a
+group-writable root gives group-writable folders, whatever `tapd`'s umask);
+an existing folder is left alone (issue #375).
 
 In practice, "its own git repo by hand" is usually one shared repo across all
 rigs, `tricca-autopipette-local-config`, with **one branch per physical

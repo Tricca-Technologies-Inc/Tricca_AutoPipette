@@ -26,6 +26,7 @@ import io
 import logging
 import os
 import signal
+import stat
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any, cast
@@ -507,13 +508,76 @@ def config_roots(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, P
         already written into ``"shared"``.
     """
     shared = tmp_path / "shared_system"
-    local = tmp_path / "local_system"
+    root = tmp_path / "local_root"
+    local = root / "system"
     shared.mkdir()
-    local.mkdir()
+    local.mkdir(parents=True)
     monkeypatch.setattr(DefaultPaths, "DIR_CONFIG_SYSTEM", shared)
-    monkeypatch.setattr(DefaultPaths, "DIR_LOCAL_SYSTEM", local)
+    # Every local category dir, so creating them never touches the real root.
+    monkeypatch.setattr(DefaultPaths, "DIR_LOCAL_ROOT", root)
+    for attr, name in _LOCAL_CATEGORY_ATTRS.items():
+        monkeypatch.setattr(DefaultPaths, attr, root / name)
     (shared / DefaultFilenames.CONFIG_SYSTEM).write_text('{"system_name": "shared"}')
-    return {"shared": shared, "local": local}
+    return {"shared": shared, "local": local, "root": root}
+
+
+_LOCAL_CATEGORY_ATTRS = {
+    "DIR_LOCAL_SYSTEM": "system",
+    "DIR_LOCAL_GANTRY": "gantry",
+    "DIR_LOCAL_PIPETTE": "pipettes",
+    "DIR_LOCAL_LIQUIDS": "liquids",
+    "DIR_LOCAL_LOCATIONS": "locations",
+    "DIR_LOCAL_PLATES": "plates",
+    "DIR_LOCAL_PROTOCOL": "protocols",
+}
+_LOCAL_CATEGORIES = set(_LOCAL_CATEGORY_ATTRS.values())
+
+
+class TestLocalCategoryFolders:
+    """Issue #375: tapd creates every local config category folder."""
+
+    def test_resolve_creates_every_category_folder(
+        self, config_roots: dict[str, Path]
+    ) -> None:
+        main_module.resolve_system_config(None)
+
+        children = {p.name for p in config_roots["root"].iterdir() if p.is_dir()}
+        assert children == _LOCAL_CATEGORIES
+
+    def test_init_local_config_creates_every_category_folder(
+        self, config_roots: dict[str, Path]
+    ) -> None:
+        main_module.init_local_config("murphy_100")
+
+        children = {p.name for p in config_roots["root"].iterdir() if p.is_dir()}
+        assert children == _LOCAL_CATEGORIES
+
+    def test_new_folders_copy_the_root_mode_whatever_the_umask(
+        self, config_roots: dict[str, Path]
+    ) -> None:
+        root = config_roots["root"]
+        root.chmod(0o2775)
+        old_umask = os.umask(0o022)
+        try:
+            main_module.resolve_system_config(None)
+        finally:
+            os.umask(old_umask)
+
+        for name in _LOCAL_CATEGORIES - {"system"}:
+            assert stat.S_IMODE((root / name).stat().st_mode) == 0o2775, name
+
+    def test_existing_folder_is_left_alone(self, config_roots: dict[str, Path]) -> None:
+        root = config_roots["root"]
+        existing = root / "plates"
+        existing.mkdir()
+        existing.chmod(0o700)
+        (existing / "mine.json").write_text("{}")
+        root.chmod(0o2775)
+
+        main_module.resolve_system_config(None)
+
+        assert stat.S_IMODE(existing.stat().st_mode) == 0o700
+        assert (existing / "mine.json").read_text() == "{}"
 
 
 class TestCopySharedDefaultSystem:
