@@ -741,7 +741,9 @@ class AutoPipette:
         self.note_action(f"Moving {plate} to {pos:g} mm")
         self.gcode_buffers.add(self.gcode_commands.plate_move(plate, pos, speed=speed))
 
-    def raise_tip(self, z: float, before: str = "a plate move") -> None:
+    def raise_tip(
+        self, z: float, before: str = "a plate move", *, jog: bool = False
+    ) -> None:
         """Raise the tip to raw ``z`` before a plate or XY move (D49, #297).
 
         Absolute mode first, so a ``G91`` left by a print Klipper aborted
@@ -751,10 +753,12 @@ class AutoPipette:
             z: Target raw Z (mm; Z0 is fully raised): ``z_safe`` or
                 ``travel_z``.
             before: What the raise is for, for the log and G-code comment.
+            jog: Raise at the gantry's ``jog_speed_z`` (issue #368).
         """
         self.note_action(f"Raising the tip to Z{z:g} before {before}")
         self.set_coor_sys(CoordinateSystem.ABSOLUTE)
-        self._add_z_move(z, self.gantry.speed_z)
+        gantry = self.gantry
+        self._add_z_move(z, gantry.jog_speed_z if jog else gantry.speed_z)
 
     def _add_z_move(
         self, z: float, feedrate: float, axes: dict[str, float] | None = None

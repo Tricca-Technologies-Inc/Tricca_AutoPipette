@@ -20,6 +20,8 @@ from tricca_autopipette.commands.tap_cmd_parsers import (
     MoveArgs,
     MoveLocArgs,
     MoveRelArgs,
+    TAPCmdParsers,
+    args_from_namespace,
 )
 from tricca_autopipette.core.gcode_commands import GCode
 from tricca_autopipette.core.pipette_constants import DefaultPaths
@@ -152,6 +154,67 @@ class TestMoveLoc:
 
         assert gcode[:2] == RAISE_TO_0
         assert gcode[2].startswith("G1 X100")
+
+
+class TestJog:
+    """Issue #368: the kiosk's Go and location Go move at the jog speeds."""
+
+    def test_move_jogs_the_raise_xy_and_z(
+        self, svc: AutoPipetteService, monkeypatch: Any
+    ) -> None:
+        gcode = sent(
+            svc, monkeypatch, lambda: svc.move(MoveArgs(10.0, 20.0, 30.0, jog=True))
+        )
+
+        assert gcode == [
+            "G90\n",
+            "G1 Z0.0 F1000.0\n",
+            "G1 X10.0 Y20.0 F3000.0\n",
+            "G1 Z30.0 F1000.0\n",
+        ]
+
+    def test_move_loc_jogs_the_raise_xy_and_z(
+        self, svc: AutoPipetteService, monkeypatch: Any
+    ) -> None:
+        gcode = sent(
+            svc,
+            monkeypatch,
+            lambda: svc.move_loc(
+                MoveLocArgs(name_loc="spot", row=None, col=None, jog=True)
+            ),
+        )
+
+        assert gcode == [
+            "G90\n",
+            "G1 Z0.0 F1000.0\n",
+            "G1 X100.0 Y50.0 F3000.0\n",
+            "G1 Z30.0 F1000.0\n",
+        ]
+
+    def test_without_jog_the_protocol_speeds_stay(
+        self, svc: AutoPipetteService, monkeypatch: Any
+    ) -> None:
+        gantry = svc._autopipette.gantry
+        gcode = sent(svc, monkeypatch, lambda: svc.move(MoveArgs(10.0, 20.0, 30.0)))
+
+        assert gcode == [
+            *RAISE_TO_0,
+            f"G1 X10.0 Y20.0 F{gantry.speed_xy:.1f}\n",
+            "G1 Z30.0 F12000.0\n",
+        ]
+
+    def test_tap_takes_a_jog_option(self) -> None:
+        move = TAPCmdParsers.parser_move.parse_args(["1", "-", "-", "--jog"])
+        loc = TAPCmdParsers.parser_move_loc.parse_args(["spot", "--jog"])
+
+        assert args_from_namespace(MoveArgs, move).jog is True
+        assert args_from_namespace(MoveLocArgs, loc).jog is True
+        assert (
+            args_from_namespace(
+                MoveArgs, TAPCmdParsers.parser_move.parse_args(["1", "-", "-"])
+            ).jog
+            is False
+        )
 
 
 class TestInABatch:

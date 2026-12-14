@@ -51,6 +51,18 @@ class TestMoveEndpoint:
         assert response.status_code == 200
         assert response.json()["message"] == "Moving to X:222.0 Y:stay Z:stay"
 
+    def test_the_jog_flag_reaches_the_daemon(
+        self, kiosk_client: TestClient, live_control_plane: LiveControlPlane
+    ) -> None:
+        # Issue #368: the page's Go moves at the jog speeds.
+        _set_homed(live_control_plane)
+        ap = live_control_plane.service._autopipette
+
+        with patch.object(ap, "move_axes", wraps=ap.move_axes) as spy:
+            kiosk_client.post("/move", json={"x": 1.0, "jog": True})
+
+        assert spy.call_args.kwargs["jog"] is True
+
     def test_no_axis_is_a_400(
         self, kiosk_client: TestClient, live_control_plane: LiveControlPlane
     ) -> None:
@@ -129,6 +141,19 @@ class TestMoveLocEndpoint:
 
         assert response.status_code == 400
         assert "no wells" in response.json()["detail"]
+
+    def test_the_jog_flag_reaches_the_daemon(
+        self, kiosk_client: TestClient, live_control_plane: LiveControlPlane
+    ) -> None:
+        # Issue #368: the page's location Go moves at the jog speeds.
+        _set_homed(live_control_plane)
+        ap = live_control_plane.service._autopipette
+        ap.location_manager.set_coordinate("bench", Coordinate(x=1, y=2, z=3))
+
+        with patch.object(ap, "move_to", wraps=ap.move_to) as spy:
+            kiosk_client.post("/move_loc", json={"name_loc": "bench", "jog": True})
+
+        assert spy.call_args.kwargs == {"jog": True}
 
     def test_returns_503_when_the_daemon_is_not_connected(
         self, monkeypatch: pytest.MonkeyPatch
