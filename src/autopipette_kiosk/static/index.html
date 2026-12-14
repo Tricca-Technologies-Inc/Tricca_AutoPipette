@@ -315,6 +315,35 @@ STOP<span class="stop-sub">unavailable</span>
           <div class="outputs-list" id="outputsList"></div>
           <div class="hint" id="outputsEmpty" hidden>No outputs configured</div>
           <div class="move-feedback" id="moveOutputsFeedback"></div>
+          <!-- Plate shake (issue #379): hidden unless Klipper has PLATE_SHAKE (GET /plates' shake) -->
+          <div class="shake-card" id="shakeCard" hidden>
+            <div class="shake-title">Shake</div>
+            <div class="plate-selector" id="shakePlateSelector"></div>
+            <div class="coord-fields shake-fields">
+              <div class="coord-field">
+                <label for="shakeFreq">Frequency (Hz)</label>
+                <input type="number" inputmode="decimal" step="any" class="input coord-input" id="shakeFreq">
+              </div>
+              <div class="coord-field">
+                <label for="shakeRadius">Radius (mm)</label>
+                <input type="number" inputmode="decimal" step="any" class="input coord-input" id="shakeRadius">
+              </div>
+              <div class="coord-field">
+                <label for="shakeMinutes">Minutes</label>
+                <input type="number" inputmode="decimal" step="any" class="input coord-input" id="shakeMinutes">
+              </div>
+              <div class="coord-field">
+                <label for="shakeSeconds">Seconds</label>
+                <input type="number" inputmode="decimal" step="any" class="input coord-input" id="shakeSeconds">
+              </div>
+            </div>
+            <div class="shake-live" id="shakeLive"></div>
+            <div class="move-abs-actions">
+              <button class="btn btn-primary btn-lg move-go-btn" id="shakeStartBtn">Start</button>
+              <button class="btn btn-warn btn-lg move-clear-btn" id="shakeStopBtn">Stop</button>
+            </div>
+            <div class="move-feedback" id="shakeFeedback"></div>
+          </div>
         </div>
       </div>
     </div>

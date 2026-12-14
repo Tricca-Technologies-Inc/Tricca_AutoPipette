@@ -74,6 +74,21 @@ class TestPlateMoves:
         assert model.check(["G1 Z5\n"])[0][0] == "error"
         assert model.check(["G1 Z0\n", "PLATES_OUT\n", "G1 Z5\n"]) == []
 
+    def test_plate_shake_with_the_tip_low_is_refused_and_keeps_the_position(
+        self,
+    ) -> None:
+        # Issue #379: one cycle about where the plate is, ending there.
+        model = homed(plate2=120.0)
+        model.check(["G1 Z5\n"])
+        assert model.check(["PLATE_SHAKE PLATE=plate2 FREQ=1 RADIUS=5\n"]) == [
+            (
+                "error",
+                "Klipper will refuse this (I1): tip below safe height "
+                "(Z 5 > z_safe 0).",
+            )
+        ]
+        assert model.check(["G1 Z0\n", "G1 Z5\n"]) == []
+
     def test_homing_a_plate_with_the_tip_low_is_refused(self) -> None:
         model = homed()
         model.check(["G1 Z5\n"])

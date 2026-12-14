@@ -940,6 +940,26 @@ class GCodeCommands:
         """
         return _line("PLATE_MOVE", PLATE=_config_name(plate), POS=pos, SPEED=speed)
 
+    def plate_shake(self, plate: str, freq: float, radius: float) -> GCode:
+        r"""Build ``PLATE_SHAKE``: one sinusoid cycle about the plate's position.
+
+        Klipper's macro (issue #379) refuses a frequency or radius past the
+        plate's ``_PLATE_CFG`` limits or travel itself.
+
+        Args:
+            plate: The plate's ``[manual_stepper <name>]`` name.
+            freq: Frequency, in Hz.
+            radius: Amplitude either side of the current position, in mm.
+
+        Returns:
+            ``PLATE_SHAKE PLATE=<plate> FREQ=<freq> RADIUS=<radius>``.
+
+        Example:
+            >>> GCodeCommands().plate_shake("plate2", 1.5, 5)
+            'PLATE_SHAKE PLATE=plate2 FREQ=1.5 RADIUS=5\n'
+        """
+        return _line("PLATE_SHAKE", PLATE=_config_name(plate), FREQ=freq, RADIUS=radius)
+
     def plate_in(self, plate: str, *, speed: float | None = None) -> GCode:
         r"""Build ``PLATE_IN``: move a plate fully in (its ``position_max``).
 

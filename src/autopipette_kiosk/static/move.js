@@ -5,7 +5,8 @@
 // /plates_out, /plates; hidden with no plates configured),
 // plus the live position/homed banner relayed over the shared /ws/status
 // stream app.js already owns (App.onStatus), and an Outputs view of
-// Klipper's named output pins and fans (issue #348: /outputs, /trigger).
+// Klipper's named output pins and fans (issue #348: /outputs, /trigger)
+// with a plate Shake card under them (issue #379: /plate_shake).
 //
 // All three sections act immediately on tap -- no confirmation dialogs
 // (jog/goto aren't destructive; a stray tap is correctable with another
@@ -28,6 +29,9 @@
   let plunger = null;
   let liveAxes = null;
   let plungerHomed = false; // as the Plunger card last showed it (#377)
+  // From GET /plates' data.shake (issue #379): {available, limit_velocity,
+  // limit_accel}, null while unknown.
+  let shake = null;
   // Remembered across reloads; guarded, since storage can be unavailable.
   const PLATE_KEY = 'move.plate';
   function rememberedPlate() {
@@ -225,9 +229,11 @@
       const data = (res.ok && result.ok && result.data) || {};
       plates = data.plates || [];
       plunger = data.plunger || null;
+      shake = data.shake || null;
     } catch (e) {
       plates = [];
       plunger = null;
+      shake = null;
     }
     col.hidden = plates.length === 0;
     renderPlunger();
@@ -239,6 +245,7 @@
         : (plates.length ? plates[0].name : null);
     }
     renderPlateSelector();
+    renderShake();
   }
 
   document.getElementById('plateSelector').addEventListener('click', e => {
@@ -688,6 +695,141 @@
     }
     renderOutputs();
   }
+
+  // ── Plate shake (issue #379): one card under the outputs, shown only when
+  // Klipper has PLATE_SHAKE. It checks the same limits tapd does (range,
+  // peak speed 2πfr, peak acceleration 4π²f²r) so Start says why it can't
+  // run before anything is sent; tapd and the macro check again. Stop is
+  // Cancel (POST /run/cancel), which cancels the shake's print. ──────────
+  const SHAKE_KEY = 'move.shake';
+  const shakeFields = {
+    freq: 'shakeFreq', radius: 'shakeRadius', minutes: 'shakeMinutes', seconds: 'shakeSeconds',
+  };
+  let shakePlate = null;
+  const shakeStart = document.getElementById('shakeStartBtn');
+
+  function shakeValues() {
+    const v = {};
+    Object.entries(shakeFields).forEach(([key, id]) => {
+      v[key] = parseFloat(document.getElementById(id).value);
+    });
+    return v;
+  }
+
+  // Peak speed and acceleration, the highest frequency for the radius
+  // (rounded down, so it passes), and why Start can't run, or null.
+  function shakeCheck(v, plate, limits) {
+    const out = { problem: null, peakV: null, peakA: null, fMax: null };
+    const bad = Object.keys(shakeFields).find(
+      key => document.getElementById(shakeFields[key]).validity.badInput);
+    if (bad) { out.problem = `${bad} is not a number`; return out; }
+    const r = v.radius;
+    const f = v.freq;
+    if (r > 0) {
+      out.fMax = Math.floor(100 * Math.min(
+        limits.limit_velocity / (2 * Math.PI * r),
+        Math.sqrt(limits.limit_accel / r) / (2 * Math.PI))) / 100;
+    }
+    if (f > 0 && r > 0) {
+      out.peakV = 2 * Math.PI * f * r;
+      out.peakA = (2 * Math.PI * f) ** 2 * r;
+    }
+    const seconds = (v.seconds || 0) + (v.minutes || 0) * 60;
+    if (!plate) out.problem = 'pick a plate';
+    else if (!(f > 0)) out.problem = 'type a frequency';
+    else if (!(r > 0)) out.problem = 'type a radius';
+    else if (!(seconds > 0)) out.problem = 'type minutes or seconds';
+    else {
+      const low = Math.max(0, plate.position_min || 0);
+      const centre = (low + plate.position_max) / 2;
+      if (centre - r < low || centre + r > plate.position_max) {
+        out.problem = `radius at most ${centre - low} mm`;
+      } else if (out.peakV > limits.limit_velocity || out.peakA > limits.limit_accel) {
+        out.problem = `at most ${out.fMax.toFixed(2)} Hz for ${r} mm`;
+      }
+    }
+    return out;
+  }
+
+  function renderShakeCheck() {
+    const plate = plates.find(p => p.name === shakePlate);
+    const c = shakeCheck(shakeValues(), plate, shake);
+    const num = (x, digits) => (x === null ? '--' : x.toFixed(digits));
+    document.getElementById('shakeLive').textContent =
+      `Peak ${num(c.peakV, 1)} of ${shake.limit_velocity} mm/s · `
+      + `${num(c.peakA, 0)} of ${shake.limit_accel} mm/s² · `
+      + `max ${num(c.fMax, 2)} Hz for this radius`;
+    shakeStart.disabled = !!c.problem;
+    shakeStart.textContent = c.problem ? `Start: ${c.problem}` : 'Start';
+  }
+
+  function renderShake() {
+    const card = document.getElementById('shakeCard');
+    card.hidden = !(shake && shake.available && plates.length);
+    if (card.hidden) return;
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(SHAKE_KEY)) || {}; } catch (e) { /* no storage */ }
+    if (!plates.some(p => p.name === shakePlate)) {
+      shakePlate = plates.some(p => p.name === saved.plate) ? saved.plate : plates[0].name;
+      Object.entries(shakeFields).forEach(([key, id]) => {
+        const input = document.getElementById(id);
+        if (!input.value && saved[key] !== undefined) input.value = saved[key];
+      });
+    }
+    document.getElementById('shakePlateSelector').replaceChildren(...plates.map(p => {
+      const btn = document.createElement('button');
+      btn.className = 'btn btn-toggle plate-sel-btn';
+      btn.classList.toggle('active', p.name === shakePlate);
+      btn.dataset.plate = p.name;
+      btn.textContent = p.name;
+      return btn;
+    }));
+    renderShakeCheck();
+  }
+
+  function rememberShake() {
+    const saved = { plate: shakePlate };
+    Object.entries(shakeFields).forEach(([key, id]) => {
+      saved[key] = document.getElementById(id).value;
+    });
+    try { localStorage.setItem(SHAKE_KEY, JSON.stringify(saved)); } catch (e) { /* no storage */ }
+  }
+
+  document.getElementById('shakePlateSelector').addEventListener('click', e => {
+    const btn = e.target.closest('.plate-sel-btn');
+    if (!btn) return;
+    shakePlate = btn.dataset.plate;
+    rememberShake();
+    renderShake();
+  });
+  Object.values(shakeFields).forEach(id => {
+    document.getElementById(id).addEventListener('input', () => {
+      rememberShake();
+      renderShakeCheck();
+    });
+  });
+
+  shakeStart.addEventListener('click', async () => {
+    if (running) return;
+    const v = shakeValues();
+    const body = { plate: shakePlate, freq: v.freq, radius: v.radius };
+    if (v.minutes > 0) body.minutes = v.minutes;
+    if (v.seconds > 0) body.seconds = v.seconds;
+    await postMove('/plate_shake', body, document.getElementById('shakeFeedback'));
+  });
+
+  document.getElementById('shakeStopBtn').addEventListener('click', async () => {
+    const feedback = document.getElementById('shakeFeedback');
+    try {
+      const res = await fetch('/run/cancel', { method: 'POST' });
+      const data = await res.json();
+      feedback.classList.toggle('error', !res.ok);
+      feedback.textContent = res.ok ? 'Stop sent.' : (data.detail || 'Stop failed');
+    } catch (e) {
+      feedback.classList.add('error');
+      feedback.textContent = e.message;
+    }
+  });
 
   // The tab always opens at the top, on Jog (issue #282).
   App.registerPage('move', {

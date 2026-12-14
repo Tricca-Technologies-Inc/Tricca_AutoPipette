@@ -825,6 +825,15 @@ class TestPlateCommands:
         assert "Moving every plate out" in out
 
     @pytest.mark.usefixtures("plates")
+    def test_plate_shake_refusal_reaches_tap(
+        self, shell: RemoteTapShell, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        # Issue #379: this fake Klipper has no PLATE_SHAKE macro.
+        capsys.readouterr()
+        shell.onecmd_plus_hooks("plate_shake V --freq 1 --radius 5 --seconds 3")
+        assert "not available" in capsys.readouterr().err
+
+    @pytest.mark.usefixtures("plates")
     def test_plate_move_refusal_is_surfaced(
         self, shell: RemoteTapShell, capsys: pytest.CaptureFixture[str]
     ) -> None:

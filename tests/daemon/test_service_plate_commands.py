@@ -468,6 +468,11 @@ class TestPlatesStatus:
                 },
             ],
             "plunger": None,
+            "shake": {
+                "available": False,
+                "limit_velocity": None,
+                "limit_accel": None,
+            },
         }
 
     def test_reports_each_plates_travel(self, svc: AutoPipetteService) -> None:

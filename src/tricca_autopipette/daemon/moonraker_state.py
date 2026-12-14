@@ -241,6 +241,12 @@ class AxisConfig:
         outputs: Every named output pin and generic fan, in config order,
             except ``_``-prefixed ones (issue #348). Read from the same
             ``configfile.settings`` query, though they aren't axes.
+        limit_velocity: Plate axes' speed limit, mm/s
+            (``_PLATE_CFG.limit_velocity``), or None.
+        limit_accel: Plate axes' acceleration limit, mm/s²
+            (``_PLATE_CFG.limit_accel``), or None.
+        plate_shake: Whether Klipper has the ``PLATE_SHAKE`` macro (issue
+            #379).
     """
 
     plates: tuple[PlateAxis, ...] = ()
@@ -248,6 +254,9 @@ class AxisConfig:
     park_tol: float | None = None
     pipette: PipetteAxis | None = None
     outputs: tuple[Output, ...] = ()
+    limit_velocity: float | None = None
+    limit_accel: float | None = None
+    plate_shake: bool = False
 
 
 def merge_live_outputs(live: dict[str, dict[str, Any]], status: dict[str, Any]) -> bool:
@@ -304,8 +313,8 @@ def parse_axis_config(status: dict[str, Any]) -> AxisConfig:
         The parsed description.
 
     Example:
-        >>> parse_axis_config({})
-        AxisConfig(plates=(), z_safe=None, park_tol=None, pipette=None, outputs=())
+        >>> parse_axis_config({}) == AxisConfig()
+        True
     """
     settings = as_dict(as_dict(status.get("configfile")).get("settings"))
 
@@ -351,6 +360,9 @@ def parse_axis_config(status: dict[str, Any]) -> AxisConfig:
         park_tol=_optional_float(plate_cfg.get("park_tol")),
         pipette=pipette,
         outputs=outputs,
+        limit_velocity=_optional_float(plate_cfg.get("limit_velocity")),
+        limit_accel=_optional_float(plate_cfg.get("limit_accel")),
+        plate_shake="gcode_macro plate_shake" in settings,
     )
 
 

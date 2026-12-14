@@ -61,6 +61,7 @@ from tricca_autopipette.commands.tap_cmd_parsers import (
     PipetteArgs,
     PlateArgs,
     PlateMoveArgs,
+    PlateShakeArgs,
     PlungerJogArgs,
     ResetPlateArgs,
     ResetTipsArgs,
@@ -1653,6 +1654,93 @@ class AutoPipetteService:
         )
         return CommandResult(ok=True, message="Moving every plate out.")
 
+    @refuse_print_during_run
+    def plate_shake(self, args: PlateShakeArgs) -> CommandResult:
+        """Mix by shaking a plate drawer in a sinusoid (issue #379).
+
+        Moves the drawer to the middle of its travel, emits one
+        ``PLATE_SHAKE`` per cycle (``round(seconds x freq)``, at least one,
+        so Pause and Cancel land within a cycle), then moves it back to
+        where it was (:meth:`_plate_now`). Every check runs before any
+        G-code: duration, the range (middle ± radius inside travel), peak
+        speed ``2πfr`` against ``_PLATE_CFG.limit_velocity`` and peak
+        acceleration ``4π²f²r`` against ``limit_accel``; a speed or
+        acceleration refusal gives the highest frequency for that radius.
+        Klipper's macro checks again. Raises the tip and updates the drawer
+        model like :meth:`plate_move`.
+
+        Args:
+            args: Plate (name or letter), frequency (Hz), radius (mm), and
+                seconds and/or minutes, added together.
+
+        Returns:
+            Result describing the shake.
+
+        Raises:
+            ValueError: Klipper has no ``PLATE_SHAKE``, an unknown plate, a
+                bad duration, frequency or radius, a check failing, or an
+                unknown drawer position.
+            NotHomedError: Z or the plate isn't homed.
+        """  # ruff: ignore[extraneous-docstring-exception]
+        plate = self._plate(args.plate)
+        axes = self.axis_config
+        v_max, a_max = axes.limit_velocity, axes.limit_accel
+        if not (axes.plate_shake and v_max and a_max and plate.position_max):
+            raise ValueError(
+                "Plate shake is not available: Klipper has no PLATE_SHAKE macro "
+                "(or no plate limits in _PLATE_CFG)."
+            )
+        seconds = (args.seconds or 0.0) + (args.minutes or 0.0) * 60
+        if not (math.isfinite(seconds) and seconds > 0):
+            raise ValueError("Give a positive duration: --seconds or --minutes.")
+        f, r = args.freq, args.radius
+        if not (math.isfinite(f) and f > 0):
+            raise ValueError(f"Invalid frequency {f}: must be positive (Hz).")
+        if not (math.isfinite(r) and r > 0):
+            raise ValueError(f"Invalid radius {r}: must be positive (mm).")
+        low = max(0.0, plate.position_min or 0.0)
+        centre = (low + plate.position_max) / 2
+        if centre - r < low or centre + r > plate.position_max:
+            raise ValueError(
+                f"A {r:g} mm radius about {centre:g} mm is outside "
+                f"{plate.name}'s travel ({low:g} to {plate.position_max:g} mm); "
+                f"radius at most {centre - low:g} mm."
+            )
+        f_max = min(v_max / (2 * math.pi * r), math.sqrt(a_max / r) / (2 * math.pi))
+        peak_v, peak_a = 2 * math.pi * f * r, (2 * math.pi * f) ** 2 * r
+        if peak_v > v_max or peak_a > a_max:
+            what = (
+                f"peak speed {peak_v:.1f} mm/s is over {v_max:g} mm/s"
+                if peak_v > v_max
+                else f"peak acceleration {peak_a:.0f} mm/s² is over {a_max:g} mm/s²"
+            )
+            raise ValueError(
+                f"Too fast: {what}. For a {r:g} mm radius the highest "
+                f"frequency is {math.floor(f_max * 100) / 100:.2f} Hz."
+            )
+        cycles = max(1, round(seconds * f))
+        self.require_plates_homed("plate_shake", [plate.name])
+        start = self._plate_now(plate)
+        autopipette = self._autopipette
+        self._raise_tip_for_plates()
+        autopipette.plate_move(plate.name, centre)
+        for _ in range(cycles):
+            autopipette.plate_shake(plate.name, f, r)
+        autopipette.plate_move(plate.name, start)
+        self.output_gcode(
+            autopipette.get_gcode(),
+            on_complete=lambda: autopipette.location_manager.set_drawer_position(
+                plate.name, start
+            ),
+        )
+        return CommandResult(
+            ok=True,
+            message=(
+                f"Shaking {plate.name}: {cycles} cycle(s) at {f:g} Hz, "
+                f"±{r:g} mm about {centre:g} mm, then back to {start:g} mm."
+            ),
+        )
+
     def plates(self) -> CommandResult:
         """Report each plate drawer's live state, as Klipper reports it.
 
@@ -1669,8 +1757,10 @@ class AutoPipetteService:
             ``data["plunger"]`` (issue #372): ``letter``, ``stage``,
             ``homed``, ``position`` (mm, None unless homed) and
             ``position_min``/``position_max`` (Klipper's soft limits), or
-            None without a P axis. ``ok=False`` with neither plates nor a
-            plunger configured.
+            None without a P axis. ``data["shake"]`` (issue #379):
+            ``available`` (Klipper has ``PLATE_SHAKE``) and the plates'
+            ``limit_velocity``/``limit_accel``. ``ok=False`` with neither
+            plates nor a plunger configured.
         """
         axes = self.axis_config
         state = self.moonraker_state
@@ -1726,7 +1816,15 @@ class AutoPipetteService:
         return CommandResult(
             ok=True,
             message=f"{len(rows)} plate(s).",
-            data={"plates": rows, "plunger": plunger},
+            data={
+                "plates": rows,
+                "plunger": plunger,
+                "shake": {
+                    "available": axes.plate_shake,
+                    "limit_velocity": axes.limit_velocity,
+                    "limit_accel": axes.limit_accel,
+                },
+            },
         )
 
     @refuse_print_during_run
@@ -6018,6 +6116,11 @@ _LINE_DISPATCH: dict[str, _LineCommand] = {
         TAPCmdParsers.parser_plate_move, PlateMoveArgs, AutoPipetteService.plate_move
     ),
     "plates_out": _LineCommand(None, None, AutoPipetteService.plates_out),
+    "plate_shake": _LineCommand(
+        TAPCmdParsers.parser_plate_shake,
+        PlateShakeArgs,
+        AutoPipetteService.plate_shake,
+    ),
     "plunger_jog": _LineCommand(
         TAPCmdParsers.parser_plunger_jog,
         PlungerJogArgs,

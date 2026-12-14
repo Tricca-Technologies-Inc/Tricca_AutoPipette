@@ -8,6 +8,7 @@ exercised via `TestClient` against a real `ControlServer`/`AutoPipetteService`
 
 from __future__ import annotations
 
+from dataclasses import replace
 from unittest.mock import patch
 
 import pytest
@@ -471,6 +472,35 @@ class TestPlateEndpoints:
         )
 
         assert response.status_code == 409
+
+    def test_a_plate_shake_reaches_the_daemon(
+        self, kiosk_client: TestClient, live_control_plane: LiveControlPlane
+    ) -> None:
+        # Issue #379: the Shake card's Start.
+        fake = _with_plates(live_control_plane, V=120.0, Z=0.0)
+        fake.axis_config = replace(  # type: ignore[misc]
+            PLATE_AXES, limit_velocity=50.0, limit_accel=500.0, plate_shake=True
+        )
+
+        response = kiosk_client.post(
+            "/plate_shake",
+            json={"plate": "V", "freq": 1, "radius": 5, "minutes": 0.5},
+        )
+
+        assert response.status_code == 200
+        assert "30 cycle" in response.json()["message"]
+
+    def test_a_shake_klipper_cannot_run_is_a_400(
+        self, kiosk_client: TestClient, live_control_plane: LiveControlPlane
+    ) -> None:
+        _with_plates(live_control_plane, V=120.0)
+
+        response = kiosk_client.post(
+            "/plate_shake", json={"plate": "V", "freq": 1, "radius": 5, "seconds": 3}
+        )
+
+        assert response.status_code == 400
+        assert "not available" in response.json()["detail"]
 
     def test_plates_out(
         self, kiosk_client: TestClient, live_control_plane: LiveControlPlane

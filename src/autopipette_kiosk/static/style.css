@@ -664,6 +664,12 @@ html.disconnected #statusPill { filter: grayscale(1); }
 .output-range::-webkit-slider-runnable-track { height: 12px; border-radius: 6px; background: var(--surface2); border: 1px solid var(--border); }
 .output-range::-webkit-slider-thumb { -webkit-appearance: none; width: 44px; height: 44px; margin-top: -17px; border-radius: 50%; background: var(--accent-strong); border: 3px solid var(--on-accent); box-shadow: var(--shadow); }
 #outputsEmpty[hidden] { display: none; }
+/* Plate shake (issue #379): under the outputs, set off by a rule. */
+.shake-card { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+.shake-card[hidden] { display: none; }
+.shake-title { font-weight: 700; }
+.shake-card .plate-selector { grid-template-columns: repeat(6, auto); justify-content: start; }
+.shake-live { font-size: var(--text-sm); color: var(--muted); font-family: var(--mono); font-variant-numeric: tabular-nums; }
 /* The switch names the view, and the step sizes stack beside the D-pad,
    so jog, Z, plates and the feedback line fit the 480 px screen. */
 .move-panel > .panel-header { display: none; }
