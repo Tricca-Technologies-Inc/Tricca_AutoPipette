@@ -82,7 +82,8 @@ under systemd.
 ### Cloning the local config root
 
 The local root itself is a git checkout, not something `tapd` creates for
-you — see `config/README.md`'s "Shared repo vs. local per-machine config"
+you (it only adds any missing category folder, `system/` to `protocols/`,
+with the root's permissions, on every start) — see `config/README.md`'s "Shared repo vs. local per-machine config"
 for the model: one shared repo, `tricca-autopipette-local-config`, with one
 branch per physical rig. Clone it into place **before** the first
 `tapd.service` start, as whatever `User=` the unit runs as (or with

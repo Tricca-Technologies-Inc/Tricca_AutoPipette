@@ -291,7 +291,7 @@ def init_local_config(name: str) -> Path:
         FileExistsError: If a local profile with that name already exists.
     """
     dest_dir = DefaultPaths.DIR_LOCAL_SYSTEM
-    dest_dir.mkdir(parents=True, exist_ok=True)
+    LocalConfigRoots.create_local_dirs()
     dest = dest_dir / f"{name}.json"
     if dest.exists():
         raise FileExistsError(
@@ -341,6 +341,10 @@ def resolve_system_config(
 ) -> str:
     """Decide which local system config file to load (issue #68).
 
+    First creates any missing local category folder
+    (`LocalConfigRoots.create_local_dirs`, issue #375), as
+    `init_local_config` does.
+
     - An explicit ``--config`` always resolves under the local ``system/``
       directory, bypassing discovery entirely, and re-points ``active.json``
       at it.
@@ -377,7 +381,7 @@ def resolve_system_config(
             doesn't name one of the available files.
     """
     local_dir = DefaultPaths.DIR_LOCAL_SYSTEM
-    local_dir.mkdir(parents=True, exist_ok=True)
+    LocalConfigRoots.create_local_dirs()
 
     if explicit is not None:
         chosen = local_dir / explicit

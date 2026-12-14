@@ -404,6 +404,28 @@ class LocalConfigRoots:
         return found
 
     @classmethod
+    def create_local_dirs(cls) -> None:
+        """Create every local category folder tapd reads, if missing (#375).
+
+        The folders are ``system/`` plus each `CATEGORY_NAMES` entry's local
+        side from `roots`, so a new category gets its folder automatically.
+        A new folder gets the local root's mode bits (setgid included),
+        whatever the process umask, so on a rig whose root is group-writable
+        the group can still write into it. Existing folders are left alone.
+        """
+        root = DefaultPaths.DIR_LOCAL_ROOT
+        root.mkdir(parents=True, exist_ok=True)
+        mode = root.stat().st_mode & 0o7777
+        local_dirs = [DefaultPaths.DIR_LOCAL_SYSTEM] + [
+            cls.roots(category)[1] for category in sorted(cls.CATEGORY_NAMES)
+        ]
+        for local_dir in local_dirs:
+            if local_dir.is_dir():
+                continue
+            local_dir.mkdir(parents=True)
+            local_dir.chmod(mode)
+
+    @classmethod
     def list_system_configs(cls) -> list[Path]:
         """List local system config profiles.
 
