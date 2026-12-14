@@ -1841,7 +1841,9 @@ class AutoPipetteService:
         gantry move, so the gantry needn't be homed. tapd can't tell whether
         the tip was in liquid, so afterwards its contents are unknown:
         liquid may be present, amount and air gaps unknown, as after a
-        restart. A manual control, not a protocol-file command.
+        restart. Also a protocol-file command: in a batch the stage-2
+        target comes from the compile-time model, and the state change is
+        rolled back with the rest of a failed or dry run.
 
         Args:
             args: Signed volume in μL: positive aspirates, negative
@@ -6118,6 +6120,11 @@ _LINE_DISPATCH: dict[str, _LineCommand] = {
         TAPCmdParsers.parser_plate_shake,
         PlateShakeArgs,
         AutoPipetteService.plate_shake,
+    ),
+    "plunger_jog": _LineCommand(
+        TAPCmdParsers.parser_plunger_jog,
+        PlungerJogArgs,
+        AutoPipetteService.plunger_jog,
     ),
     "aspirate": _LineCommand(
         TAPCmdParsers.parser_aspirate, AspirateArgs, AutoPipetteService.aspirate

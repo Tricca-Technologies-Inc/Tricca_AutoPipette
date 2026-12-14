@@ -126,6 +126,7 @@ _COMMANDS: list[_CommandDoc] = [
     ),
     # -- Pipetting ------------------------------------------------------------
     _CommandDoc("aspirate", parser=TAPCmdParsers.parser_aspirate),
+    _CommandDoc("plunger_jog", parser=TAPCmdParsers.parser_plunger_jog),
     _CommandDoc("dispense", parser=TAPCmdParsers.parser_dispense),
     _CommandDoc("pipette", parser=TAPCmdParsers.parser_pipette),
     _CommandDoc(
