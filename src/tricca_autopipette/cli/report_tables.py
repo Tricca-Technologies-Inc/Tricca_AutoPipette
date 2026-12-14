@@ -214,6 +214,39 @@ def build_drawer_status_table(plates: list[dict[str, Any]]) -> Table:
     return table
 
 
+def plunger_status_line(plunger: dict[str, Any]) -> str:
+    """One line for the plunger axis (issue #372), printed after the drawers.
+
+    Args:
+        plunger: ``AutoPipetteService.plates``'s ``data["plunger"]``.
+
+    Returns:
+        E.g. ``Plunger (P, stage 2): homed, -12.4 mm (limits -68 to 0)``;
+        ``--`` for an unknown position or a missing limit.
+
+    Example:
+        >>> plunger_status_line({
+        ...     "letter": "P",
+        ...     "stage": 1,
+        ...     "homed": False,
+        ...     "position": None,
+        ...     "position_min": None,
+        ...     "position_max": None,
+        ... })
+        'Plunger (P, stage 1): not homed, -- mm (limits -- to --)'
+    """
+
+    def mm(value: float | None) -> str:
+        return "--" if value is None else f"{value:g}"
+
+    homed = "homed" if plunger["homed"] else "not homed"
+    return (
+        f"Plunger ({plunger['letter']}, stage {plunger['stage']}): {homed}, "
+        f"{mm(plunger['position'])} mm "
+        f"(limits {mm(plunger['position_min'])} to {mm(plunger['position_max'])})"
+    )
+
+
 def build_outputs_table(outputs: list[dict[str, Any]]) -> Table:
     """Build a table of Klipper's named outputs and fans (issue #348).
 

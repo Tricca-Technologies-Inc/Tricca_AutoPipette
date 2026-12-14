@@ -1663,13 +1663,28 @@ class AutoPipetteService:
             rule I2), plus from the plate's drawer ``opens`` (``left``/
             ``right``, None if unset) and ``stops`` (name to mm, empty
             without a drawer; issue #308), and the plate's travel,
-            ``position_min``/``position_max`` (mm, Klipper's). ``ok=False``
-            with no plates configured.
+            ``position_min``/``position_max`` (mm, Klipper's). Also
+            ``data["plunger"]`` (issue #372): ``letter``, ``stage``,
+            ``homed``, ``position`` (mm, None unless homed) and
+            ``position_min``/``position_max`` (Klipper's soft limits), or
+            None without a P axis. ``ok=False`` with neither plates nor a
+            plunger configured.
         """
         axes = self.axis_config
         state = self.moonraker_state
-        if not axes.plates or state is None:
+        if not (axes.plates or axes.pipette) or state is None:
             return CommandResult(ok=False, message=_NO_PLATES_MSG)
+        plunger: dict[str, Any] | None = None
+        if axes.pipette is not None:
+            homed = state.is_plunger_homed()
+            plunger = {
+                "letter": axes.pipette.letter,
+                "stage": axes.pipette.stage,
+                "homed": homed,
+                "position": state.axis_position(axes.pipette.letter) if homed else None,
+                "position_min": axes.pipette.position_min,
+                "position_max": axes.pipette.position_max,
+            }
         tol = axes.park_tol or 0.0
         drawers = self._autopipette.location_manager.drawers
         rows: list[dict[str, Any]] = []
@@ -1707,7 +1722,9 @@ class AutoPipetteService:
                 "stops": dict(drawer.stops) if drawer is not None else {},
             })
         return CommandResult(
-            ok=True, message=f"{len(rows)} plate(s).", data={"plates": rows}
+            ok=True,
+            message=f"{len(rows)} plate(s).",
+            data={"plates": rows, "plunger": plunger},
         )
 
     @refuse_print_during_run

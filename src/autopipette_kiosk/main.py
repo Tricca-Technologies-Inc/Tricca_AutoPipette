@@ -44,10 +44,12 @@ from tricca_autopipette.commands.tap_cmd_parsers import (
 from tricca_autopipette.daemon.control_requests import ControlRequests
 from tricca_autopipette.daemon.moonraker_state import (
     GCODE_MOVE_OBJECT,
+    PIPETTE_STATE_OBJECT,
     PLATE_STATE_OBJECT,
     live_axis_position,
     live_output_values,
     live_plate_homed,
+    live_plunger_homed,
     merge_live_axes,
     merge_live_outputs,
 )
@@ -1570,9 +1572,10 @@ def _plate_axes_payload() -> dict[str, Any]:
     """Live plate positions and homed state, for the Move page (issue #215).
 
     Returns:
-        `{"positions": {axis letter: mm}, "homed": {plate name: bool}}`,
-        over every letter Klipper's `axis_map` binds and every plate
-        `_PLATE_STATE` names; both empty until a push carries them.
+        `{"positions": {axis letter: mm}, "homed": {plate name: bool},
+        "plunger_homed": bool | None}`, over every letter Klipper's
+        `axis_map` binds and every plate `_PLATE_STATE` names; both empty,
+        and `plunger_homed` None, until a push carries them (issue #372).
     """
     letters = _live_axes.get(GCODE_MOVE_OBJECT, {}).get("axis_map")
     plate_names = _live_axes.get(PLATE_STATE_OBJECT, {})
@@ -1584,6 +1587,9 @@ def _plate_axes_payload() -> dict[str, Any]:
             )
         },
         "homed": {name: live_plate_homed(_live_axes, name) for name in plate_names},
+        "plunger_homed": live_plunger_homed(_live_axes)
+        if PIPETTE_STATE_OBJECT in _live_axes
+        else None,
     }
 
 
@@ -1610,7 +1616,7 @@ def _status_payload() -> dict[str, Any]:
         # Klipper sends nothing while it isn't ready, and before it has said
         # anything nothing is known: fail closed (#258, #303).
         toolhead = {**_current_toolhead, "homed_axes": ""}
-        plate_axes = {"positions": {}, "homed": {}}
+        plate_axes = {"positions": {}, "homed": {}, "plunger_homed": False}
     return {
         **_current_run.model_dump(),
         "toolhead": toolhead,

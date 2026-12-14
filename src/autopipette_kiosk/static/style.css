@@ -680,6 +680,12 @@ html.disconnected #statusPill { filter: grayscale(1); }
 #movePlateCol .plate-jog { grid-area: jog; display: flex; gap: 6px; }
 #movePlateCol .plate-readout { grid-area: read; flex-direction: row; gap: 8px; }
 #movePlateCol .plates-out-btn { grid-area: out; }
+/* Plunger (issue #372): one row under the D-pad and plates, full width. */
+#movePlungerCard { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--gap); flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--border); }
+#movePlungerCard[hidden] { display: none; }
+.plunger-title { font-weight: 700; }
+.plunger-pipette { font-weight: 400; color: var(--muted); font-family: var(--mono); }
+.plunger-readout { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 
 .step-selector { display: flex; gap: 6px; }
 .step-btn { flex: 1; }

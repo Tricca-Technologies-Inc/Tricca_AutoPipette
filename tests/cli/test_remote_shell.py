@@ -24,6 +24,7 @@ import io
 import json
 import shutil
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -842,6 +843,33 @@ class TestPlateCommands:
         assert "plate2" in out
         assert "120" in out
         assert "Tip-safe" in out
+
+    @pytest.mark.parametrize(
+        ("homed", "expected"),
+        [
+            (True, "Plunger (P, stage 2): homed, -12.4 mm (limits -68 to 0)"),
+            (False, "Plunger (P, stage 2): not homed, -- mm (limits -68 to 0)"),
+        ],
+    )
+    def test_plates_prints_one_plunger_line(
+        self,
+        shell: RemoteTapShell,
+        plates: FakeMoonrakerState,
+        homed: bool,
+        expected: str,
+    ) -> None:
+        # Issue #372: after the drawer table.
+        plates.axis_config = replace(  # type: ignore[misc]
+            plates.axis_config, pipette=PipetteAxis("P", 2, -68.0, 0.0)
+        )
+        plates.plunger_homed = homed
+        plates.positions = {"P": -12.4}
+
+        shell.onecmd_plus_hooks("plates")
+
+        out = _output(shell)
+        assert expected in out
+        assert out.index("Tip-safe") < out.index("Plunger")
 
     def test_plates_not_configured(self, shell: RemoteTapShell) -> None:
         shell.onecmd_plus_hooks("plates")

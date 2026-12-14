@@ -510,7 +510,11 @@ class TestPlateRelay:
         assert isinstance(client, FakeWebSocketClient)
 
         with kiosk_client_with_moonraker.websocket_connect("/ws/status") as ws:
-            assert ws.receive_json()["plate_axes"] == {"positions": {}, "homed": {}}
+            assert ws.receive_json()["plate_axes"] == {
+                "positions": {},
+                "homed": {},
+                "plunger_homed": None,  # not reported yet (issue #372)
+            }
 
             client.trigger_notification(
                 "notify_status_update",
@@ -538,6 +542,45 @@ class TestPlateRelay:
             pushed = ws.receive_json()["plate_axes"]
             assert pushed["positions"]["V"] == pytest.approx(40.0)
             assert pushed["homed"] == {"plate2": True}
+
+    def test_ws_status_carries_the_plungers_live_homed_state(
+        self,
+        kiosk_client_with_moonraker: TestClient,
+        live_control_plane: LiveControlPlane,
+    ) -> None:
+        # Issue #372: Klipper's own test, the flag AND the stepper enabled.
+        client = live_control_plane.service.client
+        assert isinstance(client, FakeWebSocketClient)
+
+        with kiosk_client_with_moonraker.websocket_connect("/ws/status") as ws:
+            ws.receive_json()
+            client.trigger_notification(
+                "notify_status_update",
+                [
+                    {
+                        "gcode_macro _PIPETTE_STATE": {"homed": True},
+                        "stepper_enable": {
+                            "steppers": {"manual_stepper pipette_stepper": True}
+                        },
+                    },
+                    1.0,
+                ],
+            )
+            assert ws.receive_json()["plate_axes"]["plunger_homed"] is True
+
+            # Motors off without M84: the flag outlives the stepper.
+            client.trigger_notification(
+                "notify_status_update",
+                [
+                    {
+                        "stepper_enable": {
+                            "steppers": {"manual_stepper pipette_stepper": False}
+                        }
+                    },
+                    2.0,
+                ],
+            )
+            assert ws.receive_json()["plate_axes"]["plunger_homed"] is False
 
 
 @pytest.mark.parametrize(

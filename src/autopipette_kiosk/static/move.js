@@ -23,6 +23,10 @@
   // App.onStatus below may call back before the Outputs code runs.
   let outputs = [];
   let dragging = null; // the fan whose slider is under a finger
+  // From GET /plates' data.plunger (issue #372), null without a P axis;
+  // and the last /ws/status push's plate_axes, null while it's unknown.
+  let plunger = null;
+  let liveAxes = null;
   // Remembered across reloads; guarded, since storage can be unavailable.
   const PLATE_KEY = 'move.plate';
   function rememberedPlate() {
@@ -96,6 +100,10 @@
     renderNotHomedBanner(toolhead.homed_axes, !!data.homing_invalidated);
     renderLivePosition(toolhead.position);
     renderPlateLive(data.plate_axes);
+    // Klipper not ready or tapd unreachable: the plunger is unknown (#372).
+    liveAxes = App.isKlippyReady(data) && data.tapd_connected !== false
+      ? data.plate_axes || null : null;
+    renderPlunger();
     renderOutputValues(data.outputs || {});
   });
 
@@ -213,11 +221,15 @@
     try {
       const res = await fetch('/plates');
       const result = await res.json();
-      plates = (res.ok && result.ok && result.data && result.data.plates) || [];
+      const data = (res.ok && result.ok && result.data) || {};
+      plates = data.plates || [];
+      plunger = data.plunger || null;
     } catch (e) {
       plates = [];
+      plunger = null;
     }
     col.hidden = plates.length === 0;
+    renderPlunger();
     renderPlateFields();
     renderStopOptions();
     if (!plates.some(p => p.name === selectedPlate)) {
@@ -252,6 +264,33 @@
     await postMove('/plates_out', {}, document.getElementById('moveJogFeedback'));
     loadPlates();
   });
+
+  // ── plunger card (issue #372): stage 2 only, read-only. Homed and the
+  // live position against Klipper's soft limits, from the push once one
+  // has carried them; `--` and "Not homed" whenever that isn't known.
+  // Names the loaded pipette, as the header pill does. ──────────────────
+  function mm(v) { return typeof v === 'number' ? v.toFixed(2) : '--'; }
+
+  function renderPlunger() {
+    const card = document.getElementById('movePlungerCard');
+    card.hidden = !plunger || plunger.stage < 2;
+    if (card.hidden) return;
+    const live = liveAxes || {};
+    const homed = liveAxes === null ? false
+      : (typeof live.plunger_homed === 'boolean' ? live.plunger_homed : plunger.homed);
+    const pushed = (live.positions || {})[plunger.letter];
+    const position = pushed === undefined ? plunger.position : pushed;
+    document.getElementById('plungerHomed').textContent = homed ? 'Homed' : 'Not homed';
+    document.getElementById('plungerPos').textContent = homed ? mm(position) : '--';
+    document.getElementById('plungerLimits').textContent =
+      `(${mm(plunger.position_min)} to ${mm(plunger.position_max)})`;
+  }
+
+  function renderPipetteName(name) {
+    document.getElementById('plungerPipette').textContent = name || '';
+  }
+  renderPipetteName(document.getElementById('pipettePillLabel').textContent);
+  document.addEventListener('pipette-label', e => renderPipetteName(e.detail));
 
   // ── absolute move: only the typed axes move; a blank one stays (tapd
   // leaves it out of the G-code), never a silent 0 (issue #268). ──────────
