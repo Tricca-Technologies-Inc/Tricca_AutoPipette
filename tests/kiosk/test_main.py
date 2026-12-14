@@ -882,7 +882,13 @@ class TestRunResumeAndCancel:
             "_live_axes",
             {
                 "gcode_macro _PLATE_STATE": {"plate1": 1},
-                "stepper_enable": {"steppers": {"manual_stepper plate1": True}},
+                "gcode_macro _PIPETTE_STATE": {"homed": True},
+                "stepper_enable": {
+                    "steppers": {
+                        "manual_stepper plate1": True,
+                        "manual_stepper pipette_stepper": True,
+                    }
+                },
             },
         )
         monkeypatch.setattr(
@@ -894,7 +900,11 @@ class TestRunResumeAndCancel:
             pushed = ws.receive_json()
 
         assert pushed["toolhead"]["homed_axes"] == ""
-        assert pushed["plate_axes"] == {"positions": {}, "homed": {}}
+        assert pushed["plate_axes"] == {
+            "positions": {},
+            "homed": {},
+            "plunger_homed": False,
+        }
 
     def test_a_klipper_shutdown_reaches_the_browser_and_reads_unhomed(
         self, kiosk_client: TestClient, monkeypatch: pytest.MonkeyPatch
@@ -933,7 +943,11 @@ class TestRunResumeAndCancel:
             assert pushed["klippy_state"] == "shutdown"
             assert pushed["klippy_message"] == "Emergency stop"
             assert pushed["toolhead"]["homed_axes"] == ""
-            assert pushed["plate_axes"] == {"positions": {}, "homed": {}}
+            assert pushed["plate_axes"] == {
+                "positions": {},
+                "homed": {},
+                "plunger_homed": False,
+            }
 
 
 class TestStatusEndpoint:
@@ -985,7 +999,7 @@ class TestWebSocketStatusBroadcast:
             "safeties_off": [],
             "safeties_unavailable": ["descent_check"],  # the fake Klipper lacks it
             "toolhead": {"position": None, "homed_axes": None},
-            "plate_axes": {"positions": {}, "homed": {}},
+            "plate_axes": {"positions": {}, "homed": {}, "plunger_homed": None},
             "outputs": {},
             "config_locked": False,
             "homing_invalidated": False,

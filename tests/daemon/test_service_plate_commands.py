@@ -23,7 +23,11 @@ from tricca_autopipette.commands.tap_cmd_parsers import (
 )
 from tricca_autopipette.core.gcode_commands import GCode
 from tricca_autopipette.core.pipette_exceptions import NotHomedError
-from tricca_autopipette.daemon.moonraker_state import AxisConfig, PlateAxis
+from tricca_autopipette.daemon.moonraker_state import (
+    AxisConfig,
+    PipetteAxis,
+    PlateAxis,
+)
 from tricca_autopipette.daemon.service import AutoPipetteService
 
 GOLDEN = (
@@ -462,7 +466,8 @@ class TestPlatesStatus:
                         "load": 350.0,
                     },
                 },
-            ]
+            ],
+            "plunger": None,
         }
 
     def test_reports_each_plates_travel(self, svc: AutoPipetteService) -> None:
@@ -490,6 +495,48 @@ class TestPlatesStatus:
         result = service.plates()
         assert not result.ok
         assert "No plates configured" in result.message
+
+    def test_no_plunger_without_a_p_axis(self, svc: AutoPipetteService) -> None:
+        data = svc.plates().data
+        assert data is not None
+        assert data["plunger"] is None
+
+    @pytest.mark.parametrize(("homed", "position"), [(True, -12.4), (False, None)])
+    def test_reports_the_plunger(
+        self,
+        svc: AutoPipetteService,
+        fake: FakeMoonrakerState,
+        homed: bool,
+        position: float | None,
+    ) -> None:
+        # Issue #372: an unhomed plunger's position is unknown, not stale.
+        fake.axis_config = replace(AXES, pipette=PipetteAxis("P", 2, -68.0, 0.0))  # type: ignore[misc]
+        fake.plunger_homed = homed
+        fake.positions = {"P": -12.4}
+
+        data = svc.plates().data
+
+        assert data is not None
+        assert data["plunger"] == {
+            "letter": "P",
+            "stage": 2,
+            "homed": homed,
+            "position": position,
+            "position_min": -68.0,
+            "position_max": 0.0,
+        }
+
+    def test_a_plunger_without_plates_still_reports(
+        self, service: AutoPipetteService, fake: FakeMoonrakerState
+    ) -> None:
+        fake.axis_config = AxisConfig(pipette=PipetteAxis("P", 2, -68.0, 0.0))  # type: ignore[misc]
+
+        result = service.plates()
+
+        assert result.ok
+        assert result.data is not None
+        assert result.data["plates"] == []
+        assert result.data["plunger"]["letter"] == "P"
 
 
 class TestProtocolFile:

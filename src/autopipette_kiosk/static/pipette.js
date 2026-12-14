@@ -20,6 +20,8 @@ const PipettePill = (() => {
       pipette = result.data.pipette;
       // An inlined pipette block has no file; fall back to its model name.
       label.textContent = pipette.file ? stem(pipette.file) : pipette.name;
+      // The Move page's plunger card names it too (issue #372).
+      document.dispatchEvent(new CustomEvent('pipette-label', { detail: label.textContent }));
     } catch (e) {
       // daemon not reachable yet: keep the last label
     }

@@ -18,9 +18,13 @@ import pytest
 
 pytest.importorskip("playwright")
 
+from fakes.fake_moonraker_state import FakeMoonrakerState
 from playwright.sync_api import Page
 from support.kiosk_nav import open_page
+from support.live_control_plane import LiveControlPlane
 from support.live_kiosk_server import LiveKioskServer
+
+from tricca_autopipette.daemon.moonraker_state import AxisConfig, PipetteAxis
 
 PANEL = {"width": 800, "height": 480}
 LIMITS = {"target": 52, "text": 14}
@@ -86,8 +90,17 @@ def _failures(shown: list[tuple[str, Any]]) -> dict[str, Any]:
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
 def test_sizes_and_contrast_on_every_page(
-    page: Page, live_kiosk_server_with_plates: LiveKioskServer, theme: str
+    page: Page,
+    live_kiosk_server_with_plates: LiveKioskServer,
+    live_control_plane_with_plates: LiveControlPlane,
+    theme: str,
 ) -> None:
+    # A stage-2 plunger, so Move's Plunger card (issue #372) is measured.
+    fake = live_control_plane_with_plates.service.moonraker_state
+    assert isinstance(fake, FakeMoonrakerState)
+    fake.axis_config = AxisConfig(pipette=PipetteAxis("P", 2, -68.0, 0.0))  # type: ignore[misc]
+    fake.plunger_homed = True
+    fake.positions = {"P": -12.4}
     page.set_viewport_size(PANEL)  # type: ignore[arg-type]
     page.goto(live_kiosk_server_with_plates.url)
     page.evaluate(f"localStorage.setItem('ap-theme', '{theme}')")

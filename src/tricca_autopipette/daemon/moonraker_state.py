@@ -128,6 +128,21 @@ def live_plate_homed(live: dict[str, dict[str, Any]], plate: str) -> bool:
     return bool(flag) and bool(steppers.get(f"manual_stepper {plate}"))
 
 
+def live_plunger_homed(live: dict[str, dict[str, Any]]) -> bool:
+    """Klipper's homed test for the plunger, over merged live state.
+
+    Args:
+        live: Merged live state (:func:`merge_live_axes`).
+
+    Returns:
+        True only if ``_PIPETTE_STATE.homed`` is set and
+        ``pipette_stepper`` is still enabled.
+    """
+    flag = live.get(PIPETTE_STATE_OBJECT, {}).get("homed")
+    steppers = as_dict(live.get(STEPPER_ENABLE_OBJECT, {}).get("steppers"))
+    return bool(flag) and bool(steppers.get(PIPETTE_STEPPER_SECTION))
+
+
 def live_axis_position(live: dict[str, dict[str, Any]], letter: str) -> float | None:
     """Live raw position of a G-code axis, over merged live state.
 
@@ -504,12 +519,6 @@ class MoonrakerStateTracker:
             for callback in self._klippy_state_callbacks:
                 callback(state)
 
-    def _stepper_enabled(self, stepper: str) -> bool:
-        steppers = as_dict(
-            self._live_view.get(STEPPER_ENABLE_OBJECT, {}).get("steppers")
-        )
-        return bool(steppers.get(stepper))
-
     def is_plate_homed(self, plate: str) -> bool:
         """Check Klipper's live homed state for one plate (issue #140).
 
@@ -529,8 +538,7 @@ class MoonrakerStateTracker:
             True only if ``_PIPETTE_STATE.homed`` is set and
             ``pipette_stepper`` is still enabled.
         """
-        flag = self._live_view.get(PIPETTE_STATE_OBJECT, {}).get("homed")
-        return bool(flag) and self._stepper_enabled(PIPETTE_STEPPER_SECTION)
+        return live_plunger_homed(self._live_view)
 
     def axis_position(self, letter: str) -> float | None:
         """Live raw position of a G-code axis, e.g. a plate's (issue #140).

@@ -253,6 +253,11 @@ STOP<span class="stop-sub">unavailable</span>
               <button class="btn btn-secondary plates-out-btn" id="platesOutBtn">Plates out</button>
             </div>
           </div>
+          <!-- Plunger (issue #372): stage 2 only; hidden at stage 1 or without a P axis -->
+          <div class="plunger-card" id="movePlungerCard" hidden>
+            <div class="plunger-title">Plunger <span class="plunger-pipette" id="plungerPipette"></span></div>
+            <div class="plunger-readout"><span id="plungerHomed">Not homed</span> · <span id="plungerPos">--</span> mm <span id="plungerLimits"></span></div>
+          </div>
           <div class="move-feedback" id="moveJogFeedback"></div>
         </div>
 

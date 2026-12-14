@@ -29,7 +29,7 @@ import json
 import os
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -48,7 +48,12 @@ from tricca_autopipette.core.coordinate import Coordinate
 from tricca_autopipette.core.pipette_constants import DefaultPaths
 from tricca_autopipette.core.plates import PlateParams
 from tricca_autopipette.core.well import StrategyType, Well
-from tricca_autopipette.daemon.moonraker_state import AxisConfig, Output, PlateAxis
+from tricca_autopipette.daemon.moonraker_state import (
+    AxisConfig,
+    Output,
+    PipetteAxis,
+    PlateAxis,
+)
 from tricca_autopipette.daemon.service import RunStatus
 
 KIOSK: ViewportSize = {"width": 800, "height": 480}  # the 5" panel
@@ -130,6 +135,10 @@ def _nothing(rig: Rig) -> None:
 
 def _click(selector: str) -> Step:
     return lambda rig: rig.page.click(selector)
+
+
+def _scroll_to(selector: str) -> Step:
+    return lambda rig: rig.page.locator(selector).scroll_into_view_if_needed()
 
 
 @dataclass
@@ -222,6 +231,15 @@ def _failed_home(rig: Rig) -> None:
 
 def _not_homed(rig: Rig) -> None:
     rig.machine.set_homed(False)
+
+
+def _plunger(rig: Rig) -> None:
+    """A stage-2 plunger, homed part-way down (issue #372)."""
+    rig.machine.axis_config = replace(  # type: ignore[misc]
+        rig.machine.axis_config, pipette=PipetteAxis("P", 2, -68.0, 0.0)
+    )
+    rig.machine.plunger_homed = True
+    rig.machine.positions["P"] = -12.4
 
 
 def _no_plates(rig: Rig) -> None:
@@ -383,6 +401,9 @@ STATES: dict[str, State] = {
     "not_homed": State("move", before=_not_homed),
     "jog_refused": State("move", before=_not_homed, after=_click(".dpad-zminus")),
     "no_plates": State("move", before=_no_plates),
+    "plunger_card": State(
+        "move", before=_plunger, after=_scroll_to("#movePlungerCard")
+    ),
     "move_outputs": State("move", after=_click('.move-view-btn[data-view="outputs"]')),
     # Config locked by a run.
     "locked_tips": State("tips", daemon=_run()),

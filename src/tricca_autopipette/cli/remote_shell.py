@@ -43,6 +43,7 @@ from tricca_autopipette.cli.report_tables import (
     build_plates_table,
     build_system_table,
     build_tipbox_map,
+    plunger_status_line,
 )
 from tricca_autopipette.commands.tap_cmd_parsers import (
     AspirateArgs,
@@ -256,16 +257,18 @@ class RemoteTapShell(Cmd):
         self._call_and_print(self.requests.plates_out())
 
     def do_plates(self, _: Statement) -> None:
-        """Show each plate drawer: homed, position, stop, tip-safe."""
+        """Show each plate drawer, then the plunger: homed, position, limits."""
         response = self._send(self.requests.plates())
         if response is None:
             return
-        rows: list[dict[str, Any]] = (self._result_data(response) or {}).get(
-            "plates"
-        ) or []
+        data = self._result_data(response) or {}
+        rows: list[dict[str, Any]] = data.get("plates") or []
+        plunger: dict[str, Any] | None = data.get("plunger")
         if rows:
             self.poutput(build_drawer_status_table(rows))
-        else:  # "not configured"
+        if plunger is not None:
+            self.poutput(plunger_status_line(plunger))
+        if not rows and plunger is None:  # "not configured"
             self.poutput(str(as_dict(response.get("result")).get("message", "")))
 
     # ==================== pipette ====================
