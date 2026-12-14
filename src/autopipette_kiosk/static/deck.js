@@ -123,21 +123,24 @@
   }
 
   // A drawer-linked location's drawer (#152): its plate row (undefined if
-  // tapd reports none) and whether the drawer sits at the location's stop.
+  // tapd reports none), whether its position is known (plate homed), and
+  // whether the drawer sits at the location's stop.
   function drawerState(loc) {
     if (!loc.drawer) return null;
     const plate = platesByName[loc.drawer];
-    return { plate, atStop: !!plate && plate.homed && plate.stop === loc.stop };
+    const known = !!plate && plate.homed && typeof plate.position === 'number';
+    return { plate, known, atStop: known && plate.stop === loc.stop };
   }
 
-  // Written, not colour alone: "Not at stop" on the tile (#152).
+  // Written, not colour alone: "Not at stop", or "Position unknown" for an
+  // unhomed plate, on the tile (#152).
   function renderFlag(button, loc) {
     button.querySelector('.deck-tile-flag')?.remove();
     const state = drawerState(loc);
     if (!state || !state.plate || state.atStop) return;
     const flag = document.createElement('span');
     flag.className = 'deck-tile-flag';
-    flag.textContent = 'Not at stop';
+    flag.textContent = state.known ? 'Not at stop' : 'Position unknown';
     button.appendChild(flag);
   }
 
@@ -314,15 +317,17 @@
     if (drawer) {
       const plate = drawer.plate;
       const mm = plate && plate.stops ? plate.stops[loc.stop] : undefined;
-      const known = plate && plate.homed && typeof plate.position === 'number';
       info.append(
         row('Drawer', loc.drawer),
         row('Stop', mm == null ? loc.stop : `${loc.stop} (${mm} mm)`),
-        row('Now', known
+        row('Now', drawer.known
           ? `${+plate.position.toFixed(2)} mm (${plate.stop || 'no stop'})`
           : 'unknown'),
       );
-      if (plate && !drawer.atStop) {
+      if (plate && !drawer.known) {
+        info.appendChild(line('deck-drawer-note',
+          'Position unknown: home the plates before pipetting here.'));
+      } else if (plate && !drawer.atStop) {
         info.appendChild(line('deck-drawer-note',
           'Not at its stop: pipetting here moves it there first.'));
       }

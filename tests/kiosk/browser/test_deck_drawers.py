@@ -118,7 +118,7 @@ def test_a_tile_whose_drawer_is_elsewhere_is_marked_in_words(
     expect(page.locator("#deckInfo .deck-drawer-note")).to_contain_text("moves it")
 
 
-def test_an_unhomed_drawer_reads_unknown_and_is_marked(
+def test_an_unhomed_drawer_reads_position_unknown(
     page: Page,
     live_kiosk_server_with_moonraker: LiveKioskServer,
     live_control_plane: LiveControlPlane,
@@ -126,9 +126,12 @@ def test_an_unhomed_drawer_reads_unknown_and_is_marked(
     _setup(live_control_plane, None)
     _open_deck(page, live_kiosk_server_with_moonraker)
 
-    expect(page.locator(f"{TILE} .deck-tile-flag")).to_be_visible()
+    expect(page.locator(f"{TILE} .deck-tile-flag")).to_have_text("Position unknown")
     page.click(TILE)
     expect(page.locator("#deckInfo")).to_contain_text("unknown")
+    expect(page.locator("#deckInfo .deck-drawer-note")).to_contain_text(
+        "home the plates"
+    )
 
 
 def test_the_mark_and_details_follow_the_status_push(
