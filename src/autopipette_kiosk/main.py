@@ -36,6 +36,7 @@ from tricca_autopipette.commands.tap_cmd_parsers import (
     MoveLocArgs,
     MoveRelArgs,
     PlateMoveArgs,
+    PlungerJogArgs,
     ResetTipsArgs,
     SetTipsArgs,
     TipsArgs,
@@ -248,6 +249,12 @@ class PlateMoveRequest(BaseModel):
     target: str
     speed: float | None = None
     rel: bool = False
+
+
+class PlungerJogRequest(BaseModel):
+    """Request body for `POST /plunger_jog` (mirrors `PlungerJogArgs`)."""
+
+    volume_ul: float
 
 
 class TriggerRequest(BaseModel):
@@ -806,6 +813,22 @@ async def plate_move(req: PlateMoveRequest) -> MoveResult:
                 plate=req.plate, target=req.target, speed=req.speed, rel=req.rel
             )
         )
+    )
+
+
+@app.post("/plunger_jog", response_model=MoveResult)
+async def plunger_jog(req: PlungerJogRequest) -> MoveResult:
+    """Move the plunger by a volume via `movement.plunger_jog` (issue #377).
+
+    The Move page's Plunger card sends the typed μL for its up arrow and the
+    negated value for its down arrow: positive aspirates. Routing only; the
+    daemon checks the volume, homing and the plunger's limits.
+
+    Returns:
+        The move's message.
+    """
+    return await _send_move(
+        _control_requests.plunger_jog(PlungerJogArgs(volume_ul=req.volume_ul))
     )
 
 

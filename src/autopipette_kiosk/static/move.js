@@ -27,6 +27,7 @@
   // and the last /ws/status push's plate_axes, null while it's unknown.
   let plunger = null;
   let liveAxes = null;
+  let plungerHomed = false; // as the Plunger card last showed it (#377)
   // Remembered across reloads; guarded, since storage can be unavailable.
   const PLATE_KEY = 'move.plate';
   function rememberedPlate() {
@@ -280,11 +281,41 @@
       : (typeof live.plunger_homed === 'boolean' ? live.plunger_homed : plunger.homed);
     const pushed = (live.positions || {})[plunger.letter];
     const position = pushed === undefined ? plunger.position : pushed;
+    plungerHomed = homed;
+    renderPlungerButtons();
     document.getElementById('plungerHomed').textContent = homed ? 'Homed' : 'Not homed';
     document.getElementById('plungerPos').textContent = homed ? mm(position) : '--';
     document.getElementById('plungerLimits').textContent =
       `(${mm(plunger.position_min)} to ${mm(plunger.position_max)})`;
   }
+
+  // ── plunger jog by volume (issue #377): up sends the typed µL as is,
+  // down negates it; tapd reads positive as aspirate. So -10 with up
+  // dispenses 10. Enabled while the plunger is homed and a non-zero
+  // number is typed; tapd still checks the limits and refuses, never
+  // clamps. No gantry move, so the gantry needn't be homed. ────────────
+  const plungerVol = document.getElementById('plungerVolInput');
+
+  function typedVolume() {
+    const value = parseFloat(plungerVol.value);
+    return Number.isFinite(value) && value !== 0 ? value : null;
+  }
+
+  function renderPlungerButtons() {
+    const off = !plungerHomed || typedVolume() === null;
+    document.querySelectorAll('.plunger-jog-btn').forEach(btn => { btn.disabled = off; });
+  }
+
+  plungerVol.addEventListener('input', renderPlungerButtons);
+  document.querySelectorAll('.plunger-jog-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const volume = typedVolume();
+      if (running || volume === null) return;
+      const body = { volume_ul: volume * parseFloat(btn.dataset.sign) };
+      await postMove('/plunger_jog', body, document.getElementById('moveJogFeedback'));
+      loadPlates();
+    });
+  });
 
   function renderPipetteName(name) {
     document.getElementById('plungerPipette').textContent = name || '';

@@ -32,6 +32,7 @@ from tricca_autopipette.commands.tap_cmd_parsers import (
     PipetteArgs,
     PlateArgs,
     PlateMoveArgs,
+    PlungerJogArgs,
     ResetPlateArgs,
     ResetTipsArgs,
     SeeCalibrationArgs,
@@ -118,6 +119,18 @@ class ControlRequests(JsonRpcRequestBuilder):
             Request to perform the move.
         """
         return self.gen_request("movement.plate_move", dataclasses.asdict(args))
+
+    def plunger_jog(self, args: PlungerJogArgs) -> dict[str, Any]:
+        """Build a request to move the plunger by a volume (issue #377).
+
+        Args:
+            args: Signed volume in μL: positive aspirates, negative
+                dispenses.
+
+        Returns:
+            Request to perform the move.
+        """
+        return self.gen_request("movement.plunger_jog", dataclasses.asdict(args))
 
     def plates_out(self) -> dict[str, Any]:
         """Build a request to move every plate drawer out.

@@ -871,6 +871,28 @@ class TestPlateCommands:
         assert expected in out
         assert out.index("Tip-safe") < out.index("Plunger")
 
+    @pytest.mark.parametrize(
+        ("volume", "expected"),
+        [("20", "Aspirating 20 μL"), ("-10", "Dispensing 10 μL")],
+    )
+    def test_plunger_jog_reaches_the_daemon(
+        self,
+        shell: RemoteTapShell,
+        plates: FakeMoonrakerState,
+        volume: str,
+        expected: str,
+    ) -> None:
+        # Issue #377: positive aspirates, negative dispenses.
+        plates.axis_config = replace(  # type: ignore[misc]
+            plates.axis_config, pipette=PipetteAxis("P", 2, -68.0, 0.0)
+        )
+        plates.plunger_homed = True
+        plates.positions = {"P": -30.0}
+
+        shell.onecmd_plus_hooks(f"plunger_jog {volume}")
+
+        assert expected in _output(shell)
+
     def test_plates_not_configured(self, shell: RemoteTapShell) -> None:
         shell.onecmd_plus_hooks("plates")
         assert "No plates configured" in _output(shell)

@@ -18,7 +18,12 @@ from support.live_control_plane import LiveControlPlane
 
 from autopipette_kiosk import main as kiosk_main
 from tricca_autopipette.core.coordinate import Coordinate
-from tricca_autopipette.daemon.moonraker_state import AxisConfig, Output, PlateAxis
+from tricca_autopipette.daemon.moonraker_state import (
+    AxisConfig,
+    Output,
+    PipetteAxis,
+    PlateAxis,
+)
 from tricca_autopipette.daemon.service import RunStatus
 
 
@@ -413,6 +418,37 @@ class TestPlateEndpoints:
         assert response.status_code == 200
         assert "110" in response.json()["message"]
 
+    def test_a_plunger_jog_reaches_the_daemon(
+        self, kiosk_client: TestClient, live_control_plane: LiveControlPlane
+    ) -> None:
+        # Issue #377: the Plunger card's arrows.
+        _with_plunger(live_control_plane, homed=True)
+
+        response = kiosk_client.post("/plunger_jog", json={"volume_ul": -5})
+
+        assert response.status_code == 200
+        assert "Dispensing 5" in response.json()["message"]
+
+    def test_an_unhomed_plunger_jog_is_a_409(
+        self, kiosk_client: TestClient, live_control_plane: LiveControlPlane
+    ) -> None:
+        _with_plunger(live_control_plane, homed=False)
+
+        response = kiosk_client.post("/plunger_jog", json={"volume_ul": 5})
+
+        assert response.status_code == 409
+        assert "not homed" in response.json()["detail"].lower()
+
+    def test_a_plunger_jog_past_the_limit_is_a_400(
+        self, kiosk_client: TestClient, live_control_plane: LiveControlPlane
+    ) -> None:
+        _with_plunger(live_control_plane, homed=True)
+
+        response = kiosk_client.post("/plunger_jog", json={"volume_ul": 1000})
+
+        assert response.status_code == 400
+        assert "outside" in response.json()["detail"]
+
     def test_an_out_of_range_jog_is_a_400_with_the_daemons_reason(
         self, kiosk_client: TestClient, live_control_plane: LiveControlPlane
     ) -> None:
@@ -498,6 +534,14 @@ class TestPlateEndpoints:
             )
 
         assert response.status_code == 503
+
+
+def _with_plunger(plane: LiveControlPlane, *, homed: bool) -> None:
+    fake = plane.service.moonraker_state
+    assert isinstance(fake, FakeMoonrakerState)
+    fake.axis_config = AxisConfig(pipette=PipetteAxis("P", 2, -68.0, 0.0))  # type: ignore[misc]
+    fake.plunger_homed = homed
+    fake.positions = {"P": -30.0}
 
 
 class TestPlateRelay:

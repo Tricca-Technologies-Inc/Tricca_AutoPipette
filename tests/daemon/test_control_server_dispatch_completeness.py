@@ -36,6 +36,7 @@ from tricca_autopipette.commands.tap_cmd_parsers import (
     PipetteArgs,
     PlateArgs,
     PlateMoveArgs,
+    PlungerJogArgs,
     ResetPlateArgs,
     ResetTipsArgs,
     SeeCalibrationArgs,
@@ -70,6 +71,7 @@ _BUILDER_CALLS: list[tuple[str, tuple[Any, ...]]] = [
     ("move_rel", (MoveRelArgs(x=1.0, y=0.0, z=0.0),)),
     ("plate_move", (PlateMoveArgs(plate="plate1", target="0", speed=None),)),
     ("plates_out", ()),
+    ("plunger_jog", (PlungerJogArgs(volume_ul=5.0),)),
     ("plates", ()),
     (
         "aspirate",

@@ -253,10 +253,19 @@ STOP<span class="stop-sub">unavailable</span>
               <button class="btn btn-secondary plates-out-btn" id="platesOutBtn">Plates out</button>
             </div>
           </div>
-          <!-- Plunger (issue #372): stage 2 only; hidden at stage 1 or without a P axis -->
+          <!-- Plunger (issue #372): stage 2 only; hidden at stage 1 or without a P axis.
+               Jog by volume (issue #377): up aspirates the typed µL, down dispenses it. -->
           <div class="plunger-card" id="movePlungerCard" hidden>
-            <div class="plunger-title">Plunger <span class="plunger-pipette" id="plungerPipette"></span></div>
-            <div class="plunger-readout"><span id="plungerHomed">Not homed</span> · <span id="plungerPos">--</span> mm <span id="plungerLimits"></span></div>
+            <div class="plunger-info">
+              <div class="plunger-title">Plunger <span class="plunger-pipette" id="plungerPipette"></span></div>
+              <div class="plunger-readout"><span id="plungerHomed">Not homed</span> · <span id="plungerPos">--</span> mm <span id="plungerLimits"></span></div>
+            </div>
+            <div class="plunger-jog">
+              <label for="plungerVolInput">µL</label>
+              <input type="number" inputmode="decimal" step="any" class="input plunger-vol-input" id="plungerVolInput">
+              <button class="btn btn-secondary plunger-jog-btn" id="plungerUpBtn" data-sign="1"><svg class="icon" aria-hidden="true"><use href="#i-up"/></svg>Aspirate</button>
+              <button class="btn btn-secondary plunger-jog-btn" id="plungerDownBtn" data-sign="-1"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>Dispense</button>
+            </div>
           </div>
           <div class="move-feedback" id="moveJogFeedback"></div>
         </div>

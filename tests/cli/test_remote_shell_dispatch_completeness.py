@@ -43,6 +43,7 @@ _BUILDER_TO_COMMAND: dict[str, str] = {
     "plate_move": "plate_move",
     "plates_out": "plates_out",
     "plates": "plates",
+    "plunger_jog": "plunger_jog",
     "aspirate": "aspirate",
     "dispense": "dispense",
     "transfer": "pipette",
