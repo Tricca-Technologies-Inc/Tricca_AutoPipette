@@ -34,7 +34,16 @@ class LiveKioskServer(uvicorn.Server):
                 module globals already patched to a test backend -- same
                 setup `tests/kiosk/conftest.py`'s `kiosk_client` does.
         """
-        config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning")
+        # A browser that doesn't answer the close frame (a page under
+        # `page.clock`) would otherwise hold shutdown for the websocket's
+        # ~5 s close timeout (issue #386); a test server needn't wait for it.
+        config = uvicorn.Config(
+            app,
+            host="127.0.0.1",
+            port=0,
+            log_level="warning",
+            timeout_graceful_shutdown=1,
+        )
         super().__init__(config)
         self.url = ""
         self._thread = threading.Thread(target=self.run, daemon=True)
@@ -60,6 +69,18 @@ class LiveKioskServer(uvicorn.Server):
         self.url = f"http://{host}:{port}"
 
     def stop(self, *, timeout: float = 5.0) -> None:
-        """Signal shutdown and join the server thread."""
+        """Signal shutdown and join the server thread.
+
+        The app's lifespan teardown resets module globals (`_control_client`)
+        the next test's server has already set, so a server still shutting
+        down after this returns breaks the next test, not this one (issue
+        #386). Fail here instead.
+
+        Raises:
+            RuntimeError: If the server thread is still running after
+                `timeout` seconds.
+        """
         self.should_exit = True
         self._thread.join(timeout=timeout)
+        if self._thread.is_alive():
+            raise RuntimeError("Live kiosk server failed to stop")
