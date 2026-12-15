@@ -261,10 +261,11 @@ const App = (() => {
 
   // ── safety-off header pill (issue #309) ────────────────────────────────
   // The tapd safeties `config.set_safety` can turn off, by name.
-  // descent_check is Klipper's I2 interlock; its state is what Klipper reports.
+  // descent_check (Klipper's I2) and plate_raise (I1/I4's tip height, #388)
+  // are Klipper's; their state is what Klipper reports.
   const SAFETY_LABELS = {
     descent_check: 'Descent interlock (I2)', drawer_check: 'Drawer-stop check', z_max: 'Z travel limit (z_max)',
-    xy_travel_height: 'XY travel height',
+    xy_travel_height: 'XY travel height', plate_raise: 'Tip raise before plate moves',
   };
 
   function renderSafetyBanner() {

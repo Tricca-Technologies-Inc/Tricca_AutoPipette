@@ -266,9 +266,17 @@ def _leading_comment(lines: list[str]) -> str:
     return "\n".join(comment).strip()
 
 
-# The safeties `set_safety` can turn off (issue #309). descent_check is
-# Klipper's I2 interlock (plate-macros.cfg's `_SAFETY`); the rest are tapd's.
-SAFETIES = ("descent_check", "drawer_check", "z_max", "xy_travel_height")
+# The safeties `set_safety` can turn off (issue #309).
+SAFETIES = (
+    "descent_check",
+    "drawer_check",
+    "plate_raise",
+    "z_max",
+    "xy_travel_height",
+)
+# Those Klipper holds, by their plate-macros.cfg `_SAFETY` variable: I2
+# (#309), and I1/I4's tip-height checks, whose tip raise tapd skips (#388).
+KLIPPER_SAFETIES = {"descent_check": "descent_check", "plate_raise": "plate_z_check"}
 
 _dry_run: ContextVar[bool] = ContextVar("dry_run", default=False)
 
@@ -977,9 +985,7 @@ class AutoPipetteService:
             self.moonraker_state.on_klippy_state_change(
                 self._handle_klippy_state_change
             )
-            self.moonraker_state.on_descent_check_change(
-                self._handle_descent_check_change
-            )
+            self.moonraker_state.on_safety_change(self._handle_safety_change)
             persisted = self.moonraker_state.load_tip_liquid_state()
             self._apply_persisted_state(persisted)
             self._apply_persisted_tip_presence(self.moonraker_state.load_tip_presence())
@@ -1484,8 +1490,11 @@ class AutoPipetteService:
         lines leave it, so the raise is always emitted there. Unknown Z gets
         the raise too; raising to ``z_safe`` is always safe. A tip already
         above ``z_safe`` (raw Z <= ``z_safe``) is left alone rather than
-        lowered to it. ``z_safe`` not discovered raises to Z0.
+        lowered to it. ``z_safe`` not discovered raises to Z0. Nothing while
+        the ``plate_raise`` safety is off (issue #388).
         """
+        if not self._autopipette.plate_raise:
+            return
         z_safe = self.axis_config.z_safe or 0.0
         z = None if self.gcode_manager.is_batch_mode else self._live_z()
         if z is None or z > z_safe:
@@ -2460,8 +2469,9 @@ class AutoPipetteService:
         Args:
             name: ``z_max`` (the Z travel bound), ``drawer_check`` (the
                 drawer-stop check), ``xy_travel_height`` (the raise to
-                ``travel_z`` before an XY move) or ``descent_check``
-                (Klipper's I2).
+                ``travel_z`` before an XY move), or Klipper's
+                ``descent_check`` (I2) or ``plate_raise`` (the tip raise
+                before a plate move, and I1/I4's checks).
             enabled: True to turn it on, False to turn it off.
 
         Returns:
@@ -2472,8 +2482,8 @@ class AutoPipetteService:
                 ok=False,
                 message=f"Unknown safety '{name}'. Valid: {', '.join(SAFETIES)}",
             )
-        if name == "descent_check":
-            return self._set_descent_check(enabled)
+        if name in KLIPPER_SAFETIES:
+            return self._set_klipper_safety(name, enabled)
         if enabled:
             self._safeties_off.discard(name)
             logger.info("Safety %s turned on", name)
@@ -2486,28 +2496,34 @@ class AutoPipetteService:
             ok=True, message=f"Safety {name} {'on' if enabled else 'OFF'}"
         )
 
-    def _set_descent_check(self, enabled: bool) -> CommandResult:
-        """Set Klipper's I2 switch, ``_SAFETY.descent_check`` (issue #309).
+    def _set_klipper_safety(self, name: str, enabled: bool) -> CommandResult:
+        """Set one of Klipper's ``_SAFETY`` switches (issues #309, #388).
 
         Sent straight to Klipper, not as a print. Its state is what Klipper
         then reports (`safeties_off`), not this request.
 
         Args:
-            enabled: True to turn the descent interlock on, False for off.
+            name: A `KLIPPER_SAFETIES` name.
+            enabled: True to turn it on, False for off.
 
         Returns:
             Result naming the change; ``ok=False`` when Klipper lacks the
             variable or plates, or refuses the command.
         """
+        variable = KLIPPER_SAFETIES[name]
         state = self.moonraker_state
-        if state is None or state.descent_check is None or not self.axis_config.plates:
+        if (
+            state is None
+            or state.safety_variable(variable) is None
+            or not self.axis_config.plates
+        ):
             return CommandResult(
                 ok=False,
-                message="Safety descent_check unavailable: Klipper has no plates "
-                "or no _SAFETY descent_check (update plate-macros.cfg)",
+                message=f"Safety {name} unavailable: Klipper has no plates "
+                f"or no _SAFETY {variable} (update plate-macros.cfg)",
             )
         script = self._autopipette.gcode_commands.set_gcode_variable(
-            "_SAFETY", "descent_check", enabled
+            "_SAFETY", variable, enabled
         )
         try:
             self._send_moonraker_control(self.mrr.printer_gcode_script(script))
@@ -2515,23 +2531,38 @@ class AutoPipetteService:
             reason = str(exc.error.get("message") or exc)
             return CommandResult(ok=False, message=f"Klipper refused: {reason}")
         if enabled:
-            logger.info("Safety descent_check turned on")
+            logger.info("Safety %s turned on", name)
         else:
-            logger.warning("Safety descent_check turned OFF")
+            logger.warning("Safety %s turned OFF", name)
         return CommandResult(
-            ok=True, message=f"Safety descent_check {'on' if enabled else 'OFF'}"
+            ok=True, message=f"Safety {name} {'on' if enabled else 'OFF'}"
         )
+
+    def _klipper_safeties(self, value: bool | None) -> set[str]:
+        """The Klipper safeties whose variable Klipper reports as ``value``.
+
+        Args:
+            value: False for those off, None for those it hasn't reported.
+
+        Returns:
+            Their `KLIPPER_SAFETIES` names; all of them for None without
+            a Moonraker connection.
+        """
+        state = self.moonraker_state
+        return {
+            name
+            for name, variable in KLIPPER_SAFETIES.items()
+            if (None if state is None else state.safety_variable(variable)) is value
+        }
 
     @property
     def safeties_off(self) -> set[str]:
-        """The safeties turned off: tapd's, plus Klipper's I2 if it reports it off.
+        """The safeties turned off: tapd's, plus Klipper's it reports off.
 
-        An unknown ``descent_check`` (no variable, or not reported yet) isn't
+        An unknown Klipper switch (no variable, or not reported yet) isn't
         off; only Klipper saying False is.
         """
-        state = self.moonraker_state
-        klipper_off = state is not None and state.descent_check is False
-        return self._safeties_off | ({"descent_check"} if klipper_off else set())
+        return self._safeties_off | self._klipper_safeties(False)
 
     def _apply_safeties(self, off: set[str]) -> None:
         """Pass the safety flags into the domain layer.
@@ -2543,6 +2574,8 @@ class AutoPipetteService:
         self._autopipette.location_manager.drawer_check = "drawer_check" not in off
         # Klipper enforces it; the domain only names it in the G-code header.
         self._autopipette.descent_check = "descent_check" not in off
+        # Klipper's switch; the domain skips its tip raise before a drawer move.
+        self._autopipette.plate_raise = "plate_raise" not in off
         self._autopipette.xy_travel_height = "xy_travel_height" not in off
 
     @refuse_while_running
@@ -5695,7 +5728,7 @@ class AutoPipetteService:
             Moonraker connection, issue #303), ``klippy_message`` and
             ``safeties_off``, the sorted names of the safeties turned off,
             and ``safeties_unavailable``, those that can't be toggled
-            (``descent_check`` until Klipper reports its variable; issue #309).
+            (Klipper's, until it reports their variables; issues #309, #388).
         """
         state = self.moonraker_state
         return {
@@ -5705,11 +5738,7 @@ class AutoPipetteService:
             "klippy_state": state.klippy_state if state is not None else "unknown",
             "klippy_message": state.klippy_message if state is not None else "",
             "safeties_off": sorted(self.safeties_off),
-            "safeties_unavailable": (
-                []
-                if state is not None and state.descent_check is not None
-                else ["descent_check"]
-            ),
+            "safeties_unavailable": sorted(self._klipper_safeties(None)),
         }
 
     @property
@@ -5917,18 +5946,13 @@ class AutoPipetteService:
                 job.on_complete()
             self._broadcast_status()
 
-    def _handle_descent_check_change(self, value: bool | None) -> None:
-        """Marshal a change of Klipper's I2 switch onto the loop (issue #309).
-
-        Args:
-            value: Klipper's new ``descent_check``; None while unknown.
-        """
-        del value
+    def _handle_safety_change(self) -> None:
+        """Marshal a change of a Klipper ``_SAFETY`` switch onto the loop."""
         if self._loop is not None:
-            self._loop.call_soon_threadsafe(self._apply_descent_check_change)
+            self._loop.call_soon_threadsafe(self._apply_safety_change)
 
-    def _apply_descent_check_change(self) -> None:
-        """Name Klipper's I2 state in the G-code header and push it."""
+    def _apply_safety_change(self) -> None:
+        """Pass Klipper's switches into the domain layer and push them."""
         self._apply_safeties(self.safeties_off)
         self._broadcast_status()
 

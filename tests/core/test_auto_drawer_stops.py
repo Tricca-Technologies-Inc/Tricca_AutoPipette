@@ -99,6 +99,18 @@ class TestAutoMove:
         assert move < first_xy
         assert ap.location_manager.drawer_positions["plate2"] == pytest.approx(100.0)
 
+    def test_plate_raise_off_moves_the_drawer_without_the_raise(
+        self, ap: AutoPipette
+    ) -> None:
+        # Issue #388: Klipper's plate_z_check is off, so no z_safe raise.
+        ap.plate_raise = False
+
+        _aspirate(ap)
+        lines = _lines(ap)
+
+        move = lines.index("PLATE_MOVE PLATE=plate2 POS=100.0")
+        assert f"G1 Z{Z_SAFE} F{ap.gantry.speed_z}" not in lines[:move]
+
     def test_a_drawer_already_at_its_stop_is_not_moved(self, ap: AutoPipette) -> None:
         ap.location_manager.drawer_positions["plate2"] = 100.0
 

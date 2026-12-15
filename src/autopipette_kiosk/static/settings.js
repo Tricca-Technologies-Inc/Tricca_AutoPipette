@@ -384,7 +384,7 @@
     }
   }
 
-  // Unavailable (Klipper without the descent_check variable, issue #309):
+  // Unavailable (Klipper without the safety's variable, issues #309, #388):
   // no button, since there is nothing to switch.
   function renderSafeties(offNames, unavailable) {
     for (const [name, { label, text, off, on }] of Object.entries(safetyRows)) {

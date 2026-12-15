@@ -155,13 +155,35 @@ def test_i2_is_checked_with_klippers_descent_check_off(
     # included, since the dry run's interlock model never reads it.
     fake = svc.moonraker_state
     assert isinstance(fake, FakeMoonrakerState)
-    fake.set_descent_check(False)
+    fake.set_safety_variable("descent_check", False)
 
     assert (
         5,
         "error",
         "Klipper will refuse this (I2): plate1 not at a tip-safe position (100 mm).",
     ) in findings(svc, "violations.pipette")
+
+
+def test_plate_moves_are_raised_with_klippers_plate_z_check_off(
+    svc: AutoPipetteService, tmp_path: Path
+) -> None:
+    # Issue #388: validate keeps the z_safe raise, so lowering then moving a
+    # drawer stays clean rather than an I1 refusal.
+    fake = svc.moonraker_state
+    assert isinstance(fake, FakeMoonrakerState)
+    fake.set_safety_variable("plate_z_check", False)
+    svc._apply_safeties(svc.safeties_off)
+    (tmp_path / "lowered.pipette").write_text(
+        "next_tip\nmove 10 20 5\nplates_out\nmove 10 20 5\naspirate 10 sample_plate\n"
+    )
+
+    assert findings(svc, "lowered.pipette") == [
+        (
+            5,
+            "info",
+            "Moving drawer plate2 to stop 'work_b' (120 mm) for 'sample_plate'.",
+        )
+    ]
 
 
 def test_an_automatic_drawer_move_is_still_checked_against_the_interlock(

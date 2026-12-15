@@ -73,6 +73,10 @@ class TestStart:
             "stepper_enable",
             "gcode_move",
         }
+        assert request["params"]["objects"]["gcode_macro _SAFETY"] == [
+            "descent_check",
+            "plate_z_check",
+        ]
 
     def test_applies_initial_status_from_subscribe_response(
         self, fake_websocket_client: FakeWebSocketClient
@@ -281,60 +285,64 @@ class TestExtraAxisHomedState:
         assert tracker.axis_position("U") is None
 
 
-class TestDescentCheck:
-    """Issue #309: Klipper's I2 switch, ``_SAFETY.descent_check``, read live."""
+@pytest.mark.parametrize("var", ["descent_check", "plate_z_check"])
+class TestSafetyVariables:
+    """Klipper's ``_SAFETY`` switches, read live.
+
+    ``descent_check`` is I2 (issue #309); ``plate_z_check`` I1/I4 (#388).
+    """
 
     def test_unknown_until_klipper_reports_it(
-        self, fake_websocket_client: FakeWebSocketClient
+        self, fake_websocket_client: FakeWebSocketClient, var: str
     ) -> None:
         tracker = _tracker(fake_websocket_client)
         tracker.start()
 
-        assert tracker.descent_check is None
+        assert tracker.safety_variable(var) is None
 
     def test_follows_pushes_and_calls_back_on_each_change(
-        self, fake_websocket_client: FakeWebSocketClient
+        self, fake_websocket_client: FakeWebSocketClient, var: str
     ) -> None:
         tracker = _tracker(fake_websocket_client)
         tracker.start()
         seen: list[bool | None] = []
-        tracker.on_descent_check_change(seen.append)
+        tracker.on_safety_change(lambda: seen.append(tracker.safety_variable(var)))
 
-        _push(fake_websocket_client, {SAFETY: {"descent_check": True}})
-        _push(fake_websocket_client, {SAFETY: {"descent_check": False}})
+        _push(fake_websocket_client, {SAFETY: {var: True}})
+        _push(fake_websocket_client, {SAFETY: {var: False}})
         _push(fake_websocket_client, {"toolhead": {"homed_axes": "xyz"}})
 
-        assert tracker.descent_check is False
+        assert tracker.safety_variable(var) is False
         assert seen == [True, False]
 
     def test_off_stays_off_while_klippy_is_shut_down(
-        self, fake_websocket_client: FakeWebSocketClient
+        self, fake_websocket_client: FakeWebSocketClient, var: str
     ) -> None:
         # A shutdown keeps Klipper's macro variables; only a restart resets
         # them, so "off" must not read as anything else in between.
         tracker = _tracker(fake_websocket_client)
         tracker.start()
-        _push(fake_websocket_client, {SAFETY: {"descent_check": False}})
+        _push(fake_websocket_client, {SAFETY: {var: False}})
 
         fake_websocket_client.trigger_notification("notify_klippy_shutdown", None)
 
-        assert tracker.descent_check is False
+        assert tracker.safety_variable(var) is False
 
     def test_a_klipper_restart_reads_the_fresh_value(
-        self, fake_websocket_client: FakeWebSocketClient
+        self, fake_websocket_client: FakeWebSocketClient, var: str
     ) -> None:
         tracker = _tracker(fake_websocket_client)
         tracker.start()
-        _push(fake_websocket_client, {SAFETY: {"descent_check": False}})
+        _push(fake_websocket_client, {SAFETY: {var: False}})
         seen: list[bool | None] = []
-        tracker.on_descent_check_change(seen.append)
+        tracker.on_safety_change(lambda: seen.append(tracker.safety_variable(var)))
         fake_websocket_client.queue_response({
-            "result": {"status": {SAFETY: {"descent_check": True}}}
+            "result": {"status": {SAFETY: {var: True}}}
         })
 
         fake_websocket_client.trigger_notification("notify_klippy_ready", None)
 
-        assert tracker.descent_check is True
+        assert tracker.safety_variable(var) is True
         assert seen == [None, True]
 
 
