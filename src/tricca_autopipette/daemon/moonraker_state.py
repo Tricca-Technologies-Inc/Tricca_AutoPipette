@@ -64,9 +64,11 @@ PLATE_STATE_OBJECT = "gcode_macro _PLATE_STATE"
 PIPETTE_STATE_OBJECT = "gcode_macro _PIPETTE_STATE"
 STEPPER_ENABLE_OBJECT = "stepper_enable"
 GCODE_MOVE_OBJECT = "gcode_move"
-#: Klipper's runtime safety switches (issue #309): ``descent_check`` False
-#: turns the I2 descent interlock off until Klipper restarts.
+#: Klipper's runtime safety switches, each False until Klipper restarts:
+#: ``descent_check`` turns the I2 descent interlock off (issue #309),
+#: ``plate_z_check`` I1/I4's tip-height checks for plate moves (#388).
 SAFETY_OBJECT = "gcode_macro _SAFETY"
+SAFETY_VARIABLES = ["descent_check", "plate_z_check"]
 SUBSCRIBED_OBJECTS: dict[str, list[str] | None] = {
     "webhooks": ["state", "state_message"],
     "toolhead": None,
@@ -75,7 +77,7 @@ SUBSCRIBED_OBJECTS: dict[str, list[str] | None] = {
     "virtual_sdcard": ["progress"],
     PLATE_STATE_OBJECT: None,
     PIPETTE_STATE_OBJECT: None,
-    SAFETY_OBJECT: ["descent_check"],
+    SAFETY_OBJECT: SAFETY_VARIABLES,
     STEPPER_ENABLE_OBJECT: None,
     GCODE_MOVE_OBJECT: ["position", "axis_map"],
 }
@@ -408,7 +410,7 @@ class MoonrakerStateTracker:
         self._print_state_callbacks: list[Callable[[str], None]] = []
         self._progress: float | None = None
         self._progress_callbacks: list[Callable[[float], None]] = []
-        self._descent_check_callbacks: list[Callable[[bool | None], None]] = []
+        self._safety_callbacks: list[Callable[[], None]] = []
         self._axis_config: AxisConfig | None = None
         #: Last-known fields of the extra-axis objects, merged push by push
         #: (Moonraker only sends fields that changed).
@@ -592,31 +594,38 @@ class MoonrakerStateTracker:
                 self._subscribe()
         return self._axis_config
 
-    @property
-    def descent_check(self) -> bool | None:
-        """Klipper's I2 switch, ``_SAFETY.descent_check`` (issue #309).
+    def safety_variable(self, variable: str) -> bool | None:
+        """One of Klipper's ``_SAFETY`` switches (issues #309, #388).
 
-        None while Klipper hasn't reported it: not yet, or a Klipper without
-        the variable. Read regardless of Klippy's state, since a shutdown
-        keeps it and only a restart (which clears it here) resets it.
-        """
-        value = self._live.get(SAFETY_OBJECT, {}).get("descent_check")
-        return None if value is None else bool(value)
-
-    def on_descent_check_change(self, callback: Callable[[bool | None], None]) -> None:
-        """Register a callback invoked whenever :attr:`descent_check` changes.
+        Read regardless of Klippy's state, since a shutdown keeps it and
+        only a restart (which clears it here) resets it.
 
         Args:
-            callback: Called with the new value, on the WebSocket client's
+            variable: The ``_SAFETY`` variable, e.g. ``descent_check``.
+
+        Returns:
+            Klipper's value, or None while it hasn't reported it: not yet,
+            or a Klipper without the variable.
+        """
+        value = self._live.get(SAFETY_OBJECT, {}).get(variable)
+        return None if value is None else bool(value)
+
+    def on_safety_change(self, callback: Callable[[], None]) -> None:
+        """Register a callback invoked whenever a ``_SAFETY`` switch changes.
+
+        Args:
+            callback: Called with no arguments, on the WebSocket client's
                 background thread (see :meth:`on_print_state_change`).
         """
-        self._descent_check_callbacks.append(callback)
+        self._safety_callbacks.append(callback)
 
-    def _notify_descent_check(self, before: bool | None) -> None:
-        after = self.descent_check
-        if after != before:
-            for callback in self._descent_check_callbacks:
-                callback(after)
+    def _safeties(self) -> dict[str, Any]:
+        return dict(self._live.get(SAFETY_OBJECT, {}))
+
+    def _notify_safety(self, before: dict[str, Any]) -> None:
+        if self._safeties() != before:
+            for callback in self._safety_callbacks:
+                callback()
 
     def output_value(self, name: str) -> float | None:
         """Live state of a named output: 0/1 for a pin, 0-1 for a fan.
@@ -654,9 +663,9 @@ class MoonrakerStateTracker:
         # A restarted Klippy has homed nothing: drop the old state rather
         # than trust it until the new snapshot arrives.
         self._homed_axes = frozenset()
-        descent_check = self.descent_check
+        safeties = self._safeties()
         self._live.clear()
-        self._notify_descent_check(descent_check)
+        self._notify_safety(safeties)
         self._set_klippy_state("ready", "")
         # Handlers run on the client's event loop, which send_jsonrpc waits on.
         self._spawn(self._resubscribe_and_rediscover)
@@ -761,11 +770,11 @@ class MoonrakerStateTracker:
         merge_live_axes(self._live, status)
         merge_live_outputs(self._live, status)
         if SAFETY_OBJECT in status:
-            descent_check = self.descent_check
+            safeties = self._safeties()
             self._live.setdefault(SAFETY_OBJECT, {}).update(
                 as_dict(status[SAFETY_OBJECT])
             )
-            self._notify_descent_check(descent_check)
+            self._notify_safety(safeties)
 
         webhooks = as_dict(status.get("webhooks"))
         state, message = webhooks.get("state"), webhooks.get("state_message")

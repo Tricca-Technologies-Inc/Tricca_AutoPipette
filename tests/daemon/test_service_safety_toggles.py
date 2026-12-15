@@ -12,7 +12,12 @@ import pytest
 from fakes.fake_moonraker_state import FakeMoonrakerState
 from fakes.fake_websocket_client import FakeWebSocketClient
 
-from tricca_autopipette.commands.tap_cmd_parsers import MoveArgs, MoveLocArgs
+from tricca_autopipette.commands.tap_cmd_parsers import (
+    MoveArgs,
+    MoveLocArgs,
+    PlateMoveArgs,
+)
+from tricca_autopipette.core.gcode_commands import GCode
 from tricca_autopipette.core.pipette_constants import DefaultPaths
 from tricca_autopipette.core.pipette_exceptions import DrawerNotAtStopError
 from tricca_autopipette.daemon.moonraker_state import AxisConfig, PlateAxis
@@ -186,8 +191,16 @@ class TestRuns:
 
 
 PLATES = AxisConfig(plates=(PlateAxis("plate1", "U", 0.0, 350.0, (0.0, 350.0)),))
-SET_OFF = "SET_GCODE_VARIABLE MACRO=_SAFETY VARIABLE=descent_check VALUE=False\n"
-SET_ON = "SET_GCODE_VARIABLE MACRO=_SAFETY VARIABLE=descent_check VALUE=True\n"
+
+#: Klipper's ``_SAFETY`` switches: (safety, Klipper variable, header label).
+KLIPPER_SAFETIES = [
+    ("descent_check", "descent_check", "Descent interlock I2"),  # issue #309
+    ("plate_raise", "plate_z_check", "Tip raise before plate moves"),  # #388
+]
+
+
+def set_variable(var: str, value: bool) -> str:
+    return f"SET_GCODE_VARIABLE MACRO=_SAFETY VARIABLE={var} VALUE={value}\n"
 
 
 def klipper(svc: AutoPipetteService) -> FakeMoonrakerState:
@@ -198,7 +211,7 @@ def klipper(svc: AutoPipetteService) -> FakeMoonrakerState:
 
 @pytest.fixture
 def i2(svc: AutoPipetteService) -> Iterator[AutoPipetteService]:
-    """Connected to a Klipper with plates and the ``_SAFETY`` variable, on.
+    """Connected to a Klipper with plates and the ``_SAFETY`` variables, on.
 
     Yields:
         The connected service.
@@ -209,7 +222,7 @@ def i2(svc: AutoPipetteService) -> Iterator[AutoPipetteService]:
     svc.connect()
     # After connecting, so the startup script's job isn't polled.
     svc._loop = asyncio.new_event_loop()
-    state.descent_check = True
+    state.safety_variables = {"descent_check": True, "plate_z_check": True}
     yield svc
     svc._loop.close()
 
@@ -224,99 +237,164 @@ def scripts(svc: AutoPipetteService) -> list[str]:
     ]
 
 
-def klipper_reports(svc: AutoPipetteService, value: bool | None) -> None:
-    """Klipper pushes a new ``descent_check``; let the loop apply it."""
-    klipper(svc).set_descent_check(value)
+def klipper_reports(svc: AutoPipetteService, var: str, value: bool | None) -> None:
+    """Klipper pushes a new ``_SAFETY`` value; let the loop apply it."""
+    klipper(svc).set_safety_variable(var, value)
     assert svc._loop is not None
     svc._loop.run_until_complete(asyncio.sleep(0.01))
 
 
-class TestDescentCheck:
-    def test_off_and_on_set_klippers_variable(self, i2: AutoPipetteService) -> None:
-        assert i2.set_safety("descent_check", enabled=False).ok
-        assert i2.set_safety("descent_check", enabled=True).ok
+@pytest.mark.parametrize(("name", "var", "label"), KLIPPER_SAFETIES)
+class TestKlipperSafeties:
+    def test_off_and_on_set_klippers_variable(
+        self, i2: AutoPipetteService, name: str, var: str, label: str
+    ) -> None:
+        assert i2.set_safety(name, enabled=False).ok
+        assert i2.set_safety(name, enabled=True).ok
 
-        assert scripts(i2) == [SET_OFF, SET_ON]
+        assert scripts(i2) == [set_variable(var, False), set_variable(var, True)]
 
-    def test_state_is_what_klipper_reports(self, i2: AutoPipetteService) -> None:
-        i2.set_safety("descent_check", enabled=False)
+    def test_state_is_what_klipper_reports(
+        self, i2: AutoPipetteService, name: str, var: str, label: str
+    ) -> None:
+        i2.set_safety(name, enabled=False)
         # Not off until Klipper says so.
         assert i2.status_dict()["safeties_off"] == []
 
-        klipper_reports(i2, False)
-        assert i2.status_dict()["safeties_off"] == ["descent_check"]
+        klipper_reports(i2, var, False)
+        assert i2.status_dict()["safeties_off"] == [name]
 
         # A FIRMWARE_RESTART puts it back on with no tapd request.
-        klipper_reports(i2, True)
+        klipper_reports(i2, var, True)
         assert i2.status_dict()["safeties_off"] == []
 
-    def test_each_klipper_change_is_pushed(self, i2: AutoPipetteService) -> None:
+    def test_each_klipper_change_is_pushed(
+        self, i2: AutoPipetteService, name: str, var: str, label: str
+    ) -> None:
         pushes: list[list[str]] = []
         i2.set_broadcast_callback(lambda _m, p: pushes.append(p["safeties_off"]))
 
-        klipper_reports(i2, False)
-        klipper_reports(i2, True)
+        klipper_reports(i2, var, False)
+        klipper_reports(i2, var, True)
 
-        assert pushes == [["descent_check"], []]
+        assert pushes == [[name], []]
 
     def test_unavailable_without_klippers_variable(
-        self, i2: AutoPipetteService
+        self, i2: AutoPipetteService, name: str, var: str, label: str
     ) -> None:
-        klipper(i2).descent_check = None
+        del klipper(i2).safety_variables[var]
 
-        result = i2.set_safety("descent_check", enabled=False)
+        result = i2.set_safety(name, enabled=False)
 
         assert not result.ok
         assert "plate-macros.cfg" in result.message
         assert scripts(i2) == []
         status = i2.status_dict()
         assert status["safeties_off"] == []
-        assert status["safeties_unavailable"] == ["descent_check"]
+        assert status["safeties_unavailable"] == [name]
 
-    def test_unavailable_without_plates(self, i2: AutoPipetteService) -> None:
+    def test_unavailable_without_plates(
+        self, i2: AutoPipetteService, name: str, var: str, label: str
+    ) -> None:
         klipper(i2).axis_config = AxisConfig()  # type: ignore[misc]
 
-        result = i2.set_safety("descent_check", enabled=False)
+        result = i2.set_safety(name, enabled=False)
 
         assert not result.ok
         assert scripts(i2) == []
 
-    def test_available_when_klipper_has_it(self, i2: AutoPipetteService) -> None:
+    def test_available_when_klipper_has_it(
+        self, i2: AutoPipetteService, name: str, var: str, label: str
+    ) -> None:
         assert i2.status_dict()["safeties_unavailable"] == []
 
-    def test_a_klipper_refusal_is_reported(self, i2: AutoPipetteService) -> None:
+    def test_a_klipper_refusal_is_reported(
+        self, i2: AutoPipetteService, name: str, var: str, label: str
+    ) -> None:
         client = i2.client
         assert isinstance(client, FakeWebSocketClient)
         client.queue_response({"error": {"code": 400, "message": "Unknown macro"}})
 
-        result = i2.set_safety("descent_check", enabled=False)
+        result = i2.set_safety(name, enabled=False)
 
         assert not result.ok
         assert "Unknown macro" in result.message
 
-    def test_refused_while_a_run_is_active(self, i2: AutoPipetteService) -> None:
+    def test_refused_while_a_run_is_active(
+        self, i2: AutoPipetteService, name: str, var: str, label: str
+    ) -> None:
         i2._current = RunStatus(status="running")
 
-        result = i2.set_safety("descent_check", enabled=False)
+        result = i2.set_safety(name, enabled=False)
 
         assert result.data == {"reason": "run_active"}
         assert scripts(i2) == []
 
     def test_start_run_refused_while_klipper_reports_it_off(
-        self, i2: AutoPipetteService
+        self, i2: AutoPipetteService, name: str, var: str, label: str
     ) -> None:
-        klipper_reports(i2, False)
+        klipper_reports(i2, var, False)
 
         async def _go() -> None:
-            with pytest.raises(SafetyOffError, match="descent_check"):
+            with pytest.raises(SafetyOffError, match=name):
                 await i2.start_run("anything.pipette")
 
         assert i2._loop is not None
         i2._loop.run_until_complete(_go())
 
-    def test_gcode_header_says_it_is_off(self, i2: AutoPipetteService) -> None:
-        klipper_reports(i2, False)
+    def test_gcode_header_says_it_is_off(
+        self, i2: AutoPipetteService, name: str, var: str, label: str
+    ) -> None:
+        klipper_reports(i2, var, False)
 
         header = "".join(i2._autopipette.get_header())
 
-        assert "; SAFETY OFF: Descent interlock I2 (descent_check)" in header
+        assert f"; SAFETY OFF: {label} ({name})" in header
+
+
+class TestPlateRaise:
+    """Issue #388: with Klipper's plate_z_check off, plates move as the tip is."""
+
+    @pytest.fixture
+    def low(
+        self, i2: AutoPipetteService, monkeypatch: pytest.MonkeyPatch
+    ) -> list[GCode]:
+        """Plate1 homed and the tip low (Z 5); collects what commands upload.
+
+        Returns:
+            The G-code commands send, appended as it is sent.
+        """
+        state = klipper(i2)
+        state.homed_plates = {"plate1"}
+        state.positions = {"Z": 5.0, "U": 0.0}
+        sent: list[GCode] = []
+
+        def capture(gcode: list[GCode], *args: object, **kwargs: object) -> None:
+            del args, kwargs
+            sent.extend(g for g in gcode if g.strip() and not g.startswith(";"))
+
+        monkeypatch.setattr(i2, "output_gcode", capture)
+        return sent
+
+    def test_on_raises_the_tip_first(
+        self, i2: AutoPipetteService, low: list[GCode]
+    ) -> None:
+        i2.plates_out()
+
+        assert low[-1] == "PLATES_OUT\n"
+        assert any(g.startswith("G1 Z") for g in low)
+
+    @pytest.mark.parametrize("command", ["plate_move", "plate_move_rel", "plates_out"])
+    def test_off_moves_the_plate_with_no_raise(
+        self, i2: AutoPipetteService, low: list[GCode], command: str
+    ) -> None:
+        klipper_reports(i2, "plate_z_check", False)
+
+        if command == "plates_out":
+            i2.plates_out()
+        else:
+            rel = command == "plate_move_rel"
+            i2.plate_move(PlateMoveArgs("plate1", "10", None, rel=rel))
+
+        assert len(low) == 1
+        assert low[0].startswith(("PLATE_MOVE", "PLATES_OUT"))

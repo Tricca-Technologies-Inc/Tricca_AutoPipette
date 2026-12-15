@@ -234,6 +234,10 @@ class AutoPipette:
         # Klipper's I2 descent interlock, as Klipper reports it (issue #309);
         # Klipper enforces it, this only names it in the G-code header.
         self.descent_check = True
+        # Klipper's plate_z_check, as Klipper reports it (issue #388): off,
+        # Klipper allows plate moves with the tip low, and no raise precedes
+        # an automatic drawer move.
+        self.plate_raise = True
         # The XY travel height rule (issue #297); tapd applies it, this only
         # names it in the G-code header.
         self.xy_travel_height = True
@@ -957,9 +961,10 @@ class AutoPipette:
     def ensure_drawer_at_stop(self, name: str) -> None:
         """Move ``name``'s drawer to its linked stop if it isn't there.
 
-        Raises the tip to ``z_safe`` first, then emits ``PLATE_MOVE`` and
-        updates the compile-time drawer model. A location with no link, or a
-        drawer already at its stop, emits nothing.
+        Raises the tip to ``z_safe`` first (unless `plate_raise` is off,
+        issue #388), then emits ``PLATE_MOVE`` and updates the compile-time
+        drawer model. A location with no link, or a drawer already at its
+        stop, emits nothing.
 
         Args:
             name: Location name.
@@ -978,8 +983,9 @@ class AutoPipette:
             f"Moving drawer {drawer} to stop '{stop}' ({required:g} mm) for '{name}'.",
             extra={"finding": "info"},
         )
-        axes = self.location_manager.axis_config
-        self.raise_tip((axes.z_safe if axes is not None else None) or 0.0)
+        if self.plate_raise:
+            axes = self.location_manager.axis_config
+            self.raise_tip((axes.z_safe if axes is not None else None) or 0.0)
         self.plate_move(drawer, required)
         self.location_manager.set_drawer_position(drawer, required)
 
@@ -1244,6 +1250,7 @@ class AutoPipette:
                     "Drawer-stop check (drawer_check)",
                     self.location_manager.drawer_check,
                 ),
+                ("Tip raise before plate moves (plate_raise)", self.plate_raise),
                 ("Z travel limit (z_max)", self.z_max_check),
                 ("XY travel height (xy_travel_height)", self.xy_travel_height),
             )

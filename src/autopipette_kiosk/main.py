@@ -118,7 +118,7 @@ class RunStatus(BaseModel):
     klippy_message: str = ""
     # The tapd safeties turned off (issue #309); the header warns while any is.
     safeties_off: list[str] = []
-    # Those that can't be toggled: Klipper's descent_check without its variable.
+    # Those that can't be toggled: a Klipper safety without its variable.
     safeties_unavailable: list[str] = []
 
 

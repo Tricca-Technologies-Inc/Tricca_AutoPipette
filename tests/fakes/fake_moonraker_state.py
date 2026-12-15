@@ -66,20 +66,35 @@ class FakeMoonrakerState:
         self.positions: dict[str, float] = {}
         #: Live output states ``output_value`` reports, by name (issue #348).
         self.output_values: dict[str, float] = {}
-        #: Klipper's ``_SAFETY.descent_check`` (issue #309); None = a Klipper
-        #: without the variable, like one whose plate-macros.cfg predates it.
-        self.descent_check: bool | None = None
-        self._descent_check_callback: Callable[[bool | None], None] | None = None
+        #: Klipper's ``_SAFETY`` switches (``descent_check``, issue #309;
+        #: ``plate_z_check``, #388); a missing one reads None, like a Klipper
+        #: whose plate-macros.cfg predates it.
+        self.safety_variables: dict[str, bool] = {}
+        self._safety_callback: Callable[[], None] | None = None
 
-    def on_descent_check_change(self, callback: Callable[[bool | None], None]) -> None:
-        """Record the descent-check callback ``connect()`` registers."""
-        self._descent_check_callback = callback
+    def safety_variable(self, variable: str) -> bool | None:
+        """Report a Klipper switch.
 
-    def set_descent_check(self, value: bool | None) -> None:
-        """Change Klipper's I2 switch and fire the callback, as a push would."""
-        self.descent_check = value
-        if self._descent_check_callback is not None:
-            self._descent_check_callback(value)
+        Args:
+            variable: The ``_SAFETY`` variable.
+
+        Returns:
+            ``safety_variables[variable]``, None if unset.
+        """
+        return self.safety_variables.get(variable)
+
+    def on_safety_change(self, callback: Callable[[], None]) -> None:
+        """Record the safety callback ``connect()`` registers."""
+        self._safety_callback = callback
+
+    def set_safety_variable(self, variable: str, value: bool | None) -> None:
+        """Change a Klipper switch and fire the callback, as a push would."""
+        if value is None:
+            self.safety_variables.pop(variable, None)
+        else:
+            self.safety_variables[variable] = value
+        if self._safety_callback is not None:
+            self._safety_callback()
 
     def output_value(self, name: str) -> float | None:
         """Report ``output_values[name]``, None if the test set none.

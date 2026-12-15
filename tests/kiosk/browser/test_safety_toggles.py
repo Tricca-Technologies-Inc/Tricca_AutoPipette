@@ -69,14 +69,14 @@ def test_descent_check_row_follows_klipper(
     expect(row.get_by_role("button", name="Turn off")).to_be_hidden()
     expect(row.get_by_role("button", name="Turn on")).to_be_hidden()
 
-    klipper.set_descent_check(False)
+    klipper.set_safety_variable("descent_check", False)
     service._broadcast_status()
     expect(row).to_contain_text("Descent interlock (I2): OFF")
     expect(row.get_by_role("button", name="Turn on")).to_be_visible()
     expect(pill).to_be_visible()
 
     # A FIRMWARE_RESTART puts Klipper's variable back on by itself.
-    klipper.set_descent_check(True)
+    klipper.set_safety_variable("descent_check", True)
     service._broadcast_status()
     expect(row).to_contain_text("Descent interlock (I2): on")
     expect(row.get_by_role("button", name="Turn off")).to_be_visible()
@@ -97,4 +97,25 @@ def test_xy_travel_height_has_a_row(
     live_control_plane.service.set_safety("xy_travel_height", enabled=False)
 
     expect(row).to_contain_text("XY travel height: OFF")
+    expect(page.locator("#safetyPill")).to_be_visible()
+
+
+def test_plate_raise_row_follows_klipper(
+    page: Page,
+    live_kiosk_server: LiveKioskServer,
+    live_control_plane: LiveControlPlane,
+) -> None:
+    # Issue #388: Klipper's plate_z_check, shown like descent_check.
+    service = live_control_plane.service
+    klipper = service.moonraker_state
+    assert isinstance(klipper, FakeMoonrakerState)
+    page.goto(live_kiosk_server.url)
+    open_page(page, "settings")
+    row = page.locator('#settingsSafety [data-safety="plate_raise"]')
+    expect(row).to_contain_text("Tip raise before plate moves: unavailable")
+
+    klipper.set_safety_variable("plate_z_check", False)
+    service._broadcast_status()
+
+    expect(row).to_contain_text("Tip raise before plate moves: OFF")
     expect(page.locator("#safetyPill")).to_be_visible()
