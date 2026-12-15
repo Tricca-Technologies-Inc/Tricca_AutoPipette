@@ -17,6 +17,7 @@ See systemd/README.md before exposing it.
 """
 
 import asyncio
+import ipaddress
 import logging
 import os
 from collections.abc import AsyncGenerator, Awaitable, Callable
@@ -430,6 +431,7 @@ def allowed_hosts(configured: str | None) -> frozenset[str]:
 
     Loopback always, plus the comma-separated names a rig configures for its
     same-box proxy (cb1-autopipette sets ``AUTOPIPETTE_KIOSK_ALLOWED_HOSTS``).
+    IP addresses need no listing (`_is_allowed_host`).
     Never a wildcard: this list is the DNS-rebinding guard.
 
     Args:
@@ -446,10 +448,11 @@ def allowed_hosts(configured: str | None) -> frozenset[str]:
     return _LOOPBACK_HOSTS | {name for name in extra if name}
 
 
-#: Host names the kiosk answers to. It binds loopback (ADR-0002), so a request
-#: naming any other host came either through the rig's own proxy, under a
-#: name the rig configured, or through DNS rebinding: a web page reaching the
-#: kiosk under the page's own name.
+#: Host names the kiosk answers to, besides any IP address (`_is_allowed_host`).
+#: It binds loopback (ADR-0002), so a request naming any other host came
+#: either through the rig's own proxy, under a name the rig configured, or
+#: through DNS rebinding: a web page reaching the kiosk under the page's own
+#: name.
 ALLOWED_HOSTS = allowed_hosts(os.environ.get("AUTOPIPETTE_KIOSK_ALLOWED_HOSTS"))
 
 
@@ -487,6 +490,32 @@ def camera_url_for_host(url: str, host: str) -> str:
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
+def _is_allowed_host(hostname: str | None) -> bool:
+    """Whether the kiosk answers a request naming this host.
+
+    A name must be listed (`ALLOWED_HOSTS`). An IP address is always
+    answered: DNS rebinding needs the attacker's own domain name in
+    ``Host``, so an address literal means the page came from the rig itself.
+    That also keeps a rig reachable when its address changes (DHCP, or
+    Wi-Fi coming up after the kiosk starts).
+
+    Args:
+        hostname: The request's host name, without port or brackets.
+
+    Returns:
+        True to serve the request.
+    """
+    if hostname is None:
+        return False
+    if hostname in ALLOWED_HOSTS:
+        return True
+    try:
+        ipaddress.ip_address(hostname)
+    except ValueError:
+        return False
+    return True
+
+
 @app.middleware("http")
 async def _refuse_cross_site(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
@@ -506,7 +535,7 @@ async def _refuse_cross_site(
         400 for a foreign host, 403 for a cross-site request, else the app's
         response.
     """
-    if request.url.hostname not in ALLOWED_HOSTS:
+    if not _is_allowed_host(request.url.hostname):
         return JSONResponse({"detail": "Unknown host"}, status_code=400)
     origin = request.headers.get("origin")
     host = request.headers.get("host", "")
