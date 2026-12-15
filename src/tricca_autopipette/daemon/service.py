@@ -572,6 +572,7 @@ _KIOSK_COMMANDS = frozenset({
     "move_rel",
     "plate_move",
     "plates_out",
+    "plate_shake",
     "aspirate",
     "dispense",
     "pipette",
