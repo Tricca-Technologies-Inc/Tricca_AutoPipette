@@ -73,3 +73,11 @@ def test_nothing_runs_while_a_protocol_does(service: AutoPipetteService) -> None
 
     assert result.ok is False
     assert result.data == {"reason": "run_active"}
+
+
+def test_plate_shake_may_run_from_the_kiosk(service: AutoPipetteService) -> None:
+    # No plates on the test service: the shake itself refuses, not the allowlist.
+    result = service.command("plate_shake plate1 --freq 1 --radius 2 --seconds 5")
+
+    assert result.ok is False
+    assert "can't be run from the kiosk" not in result.message
