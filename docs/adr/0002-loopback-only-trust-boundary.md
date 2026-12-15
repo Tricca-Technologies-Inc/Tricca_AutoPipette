@@ -32,7 +32,7 @@ What still holds: the kiosk and `tapd` bind `127.0.0.1` only, and every way in f
 
 What changes:
 
-- The kiosk answers to the host names a rig lists in `AUTOPIPETTE_KIOSK_ALLOWED_HOSTS`, as well as loopback. The list is explicit, never a wildcard, because it is the DNS-rebinding guard.
+- The kiosk answers to the host names a rig lists in `AUTOPIPETTE_KIOSK_ALLOWED_HOSTS`, as well as loopback, and to any IP address. The name list is explicit, never a wildcard, because it is the DNS-rebinding guard. An address literal can't be rebinding, which needs the attacker's own domain name, so addresses aren't listed: a rig's address can change, and at boot Wi-Fi may come up after the kiosk.
 - A POST's `Origin` may be `https://` on the kiosk's own host, for a proxy that terminates TLS.
 - `GET /webcam` hands a browser that came through the proxy the camera URL on that browser's host name.
 

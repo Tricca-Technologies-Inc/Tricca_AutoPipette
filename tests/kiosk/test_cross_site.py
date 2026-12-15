@@ -132,3 +132,20 @@ def test_camera_urls_follow_the_browser_host(
     url: str, host: str, expected: str
 ) -> None:
     assert kiosk_main.camera_url_for_host(url, host) == expected
+
+
+@pytest.mark.parametrize("host", ["192.168.0.111", "192.168.0.111:80", "[fd00::1]"])
+def test_an_ip_address_host_is_served(client: TestClient, host: str) -> None:
+    # Rebinding needs the attacker's own domain name in Host; an address
+    # literal means the browser is on the rig's own origin. A rig's address
+    # can change (DHCP, Wi-Fi up after the kiosk), so none is listed.
+    assert client.get("/status", headers={"host": host}).status_code == 200
+
+
+def test_a_post_from_another_address_is_still_refused(client: TestClient) -> None:
+    response = client.post(
+        "/home",
+        headers={"host": "192.168.0.111", "origin": "http://192.168.0.50"},
+    )
+
+    assert response.status_code == 403
