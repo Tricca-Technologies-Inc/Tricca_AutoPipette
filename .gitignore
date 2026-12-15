@@ -65,6 +65,10 @@ flycheck_*.py
 # like CLAUDE.md itself, not under this directory)
 .claude/
 
+# Agent skills installed per workstation (`npx skills add`), not repo content
+.agents/
+skills-lock.json
+
 # Emacs
 .#*
 \#*\#
