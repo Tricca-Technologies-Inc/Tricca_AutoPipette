@@ -23,6 +23,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal, cast
+from urllib.parse import urlsplit, urlunsplit
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -421,10 +422,67 @@ class RevalidatingStaticFiles(StaticFiles):
 
 app = FastAPI(title="AutoPipette Kiosk", lifespan=lifespan)
 
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost"})
+
+
+def allowed_hosts(configured: str | None) -> frozenset[str]:
+    """Return the host names the kiosk answers to (issue #384).
+
+    Loopback always, plus the comma-separated names a rig configures for its
+    same-box proxy (cb1-autopipette sets ``AUTOPIPETTE_KIOSK_ALLOWED_HOSTS``).
+    Never a wildcard: this list is the DNS-rebinding guard.
+
+    Args:
+        configured: The environment variable's value, or None if unset.
+
+    Returns:
+        Loopback names plus every non-empty configured name.
+
+    Example:
+        >>> sorted(allowed_hosts("nick, nick.local"))
+        ['127.0.0.1', 'localhost', 'nick', 'nick.local']
+    """
+    extra = {name.strip() for name in (configured or "").split(",")}
+    return _LOOPBACK_HOSTS | {name for name in extra if name}
+
+
 #: Host names the kiosk answers to. It binds loopback (ADR-0002), so a request
-#: naming any other host came through DNS rebinding: a web page reaching the
+#: naming any other host came either through the rig's own proxy, under a
+#: name the rig configured, or through DNS rebinding: a web page reaching the
 #: kiosk under the page's own name.
-ALLOWED_HOSTS = frozenset({"127.0.0.1", "localhost"})
+ALLOWED_HOSTS = allowed_hosts(os.environ.get("AUTOPIPETTE_KIOSK_ALLOWED_HOSTS"))
+
+
+def camera_url_for_host(url: str, host: str) -> str:
+    """Point a camera URL on the rig at the host the browser used (issue #384).
+
+    tapd resolves the stream URL against the host it reaches Moonraker at,
+    ``localhost`` on a rig, which only the bench browser can open. A browser
+    that came through the rig's proxy gets the same URL on its own host name,
+    keeping the URL's port. A camera on another machine is left alone.
+
+    Args:
+        url: The stream or snapshot URL from ``util.webcam_url``.
+        host: The request's ``Host`` header (name, optionally ``:port``).
+
+    Returns:
+        The URL to hand to that browser.
+
+    Example:
+        >>> camera_url_for_host("http://localhost/webcam/", "nick.local")
+        'http://nick.local/webcam/'
+    """
+    request_name = urlsplit(f"//{host}").hostname
+    parts = urlsplit(url)
+    if (
+        request_name is None
+        or request_name in _LOOPBACK_HOSTS
+        or parts.hostname not in _LOOPBACK_HOSTS
+    ):
+        return url
+    netloc = request_name if parts.port is None else f"{request_name}:{parts.port}"
+    return urlunsplit(parts._replace(netloc=netloc))
+
 
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
@@ -451,8 +509,10 @@ async def _refuse_cross_site(
     if request.url.hostname not in ALLOWED_HOSTS:
         return JSONResponse({"detail": "Unknown host"}, status_code=400)
     origin = request.headers.get("origin")
-    own_origin = f"{request.url.scheme}://{request.headers.get('host', '')}"
-    if request.method not in _SAFE_METHODS and origin not in (None, own_origin):
+    host = request.headers.get("host", "")
+    # http or https: behind a TLS-terminating proxy the kiosk itself sees http.
+    own_origins = (None, f"http://{host}", f"https://{host}")
+    if request.method not in _SAFE_METHODS and origin not in own_origins:
         return JSONResponse({"detail": "Cross-site request refused"}, status_code=403)
     return await call_next(request)
 
@@ -1281,18 +1341,29 @@ def _is_kiosk_branch(name: str) -> bool:
 
 
 @app.get("/webcam", response_model=CommandResultResponse)
-async def get_webcam() -> CommandResultResponse:
+async def get_webcam(request: Request) -> CommandResultResponse:
     """Report the deck camera's stream URL, for the Run tab (issue #242).
 
     Routing only -- `AutoPipetteService.webcam_url` (via `util.webcam_url`)
     looks the camera up in Moonraker. `ok=False` means no camera, and the
     Run tab hides its camera panel.
 
+    Args:
+        request: The incoming request, for its ``Host``.
+
     Returns:
         `CommandResultResponse` with `data["url"]`/`data["snapshot_url"]`/
-        `data["name"]`.
+        `data["name"]`, the URLs on the browser's host when it came through
+        the rig's proxy (`camera_url_for_host`).
     """
-    return await _dispatch_control_request(_control_requests.webcam_url())
+    result = await _dispatch_control_request(_control_requests.webcam_url())
+    host = request.headers.get("host", "")
+    data = result.data or {}
+    for key in ("url", "snapshot_url"):
+        value = data.get(key)
+        if isinstance(value, str):
+            data[key] = camera_url_for_host(value, host)
+    return result
 
 
 @app.get("/settings", response_model=CommandResultResponse)
