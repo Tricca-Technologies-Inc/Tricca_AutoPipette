@@ -54,3 +54,81 @@ def test_a_same_origin_post_gets_through(client: TestClient) -> None:
 def test_a_post_with_no_origin_gets_through(client: TestClient) -> None:
     # curl and scripts send no Origin; only browsers do.
     assert client.post("/home").status_code == 503
+
+
+# ── LAN host names behind the rig's proxy (issue #384) ──────────────────────
+def test_a_configured_host_is_served(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        kiosk_main, "ALLOWED_HOSTS", kiosk_main.ALLOWED_HOSTS | {"nick.local"}
+    )
+
+    assert client.get("/status", headers={"host": "nick.local"}).status_code == 200
+
+
+def test_an_https_origin_on_its_own_host_gets_through(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Behind a TLS-terminating proxy the kiosk sees http, the browser https.
+    monkeypatch.setattr(
+        kiosk_main, "ALLOWED_HOSTS", kiosk_main.ALLOWED_HOSTS | {"nick.tricca.ca"}
+    )
+
+    response = client.post(
+        "/home",
+        headers={"host": "nick.tricca.ca", "origin": "https://nick.tricca.ca"},
+    )
+
+    assert response.status_code == 503
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (None, {"127.0.0.1", "localhost"}),
+        ("", {"127.0.0.1", "localhost"}),
+        (
+            " nick , nick.local,192.168.0.111 ",
+            {"127.0.0.1", "localhost", "nick", "nick.local", "192.168.0.111"},
+        ),
+    ],
+)
+def test_allowed_hosts_come_from_the_environment(
+    value: str | None, expected: set[str]
+) -> None:
+    assert kiosk_main.allowed_hosts(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("url", "host", "expected"),
+    [
+        # Through the proxy: the browser's host, the stream's own port.
+        (
+            "http://localhost/webcam/?action=stream",
+            "nick.local",
+            "http://nick.local/webcam/?action=stream",
+        ),
+        (
+            "http://127.0.0.1:8080/?action=stream",
+            "192.168.0.111:80",
+            "http://192.168.0.111:8080/?action=stream",
+        ),
+        # The bench browser keeps today's URL.
+        (
+            "http://localhost/webcam/?action=stream",
+            "127.0.0.1:8000",
+            "http://localhost/webcam/?action=stream",
+        ),
+        # A camera on another machine is left alone.
+        (
+            "http://cam.lab/stream",
+            "nick.local",
+            "http://cam.lab/stream",
+        ),
+    ],
+)
+def test_camera_urls_follow_the_browser_host(
+    url: str, host: str, expected: str
+) -> None:
+    assert kiosk_main.camera_url_for_host(url, host) == expected
