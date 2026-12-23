@@ -52,14 +52,14 @@ license-files = ["LICENSE"]
 # ruff/pyright release can't silently redden CI; Renovate bumps them.
 dev = [
     "coverage==7.18.0",
-    "httpx2==2.18.1",  # starlette.testclient.TestClient's transport, for kiosk tests
+    "httpx2==2.18.2",  # starlette.testclient.TestClient's transport, for kiosk tests
     "jsonschema==4.26.0",  # tests only: config files against scripts/export_schemas.py's schemas
     "pre-commit==4.7.0",  # local hooks, see .pre-commit-config.yaml
     "pyright==1.1.414",
     "pytest==9.2.0",
-    "ruff==0.17.7",
+    "ruff==0.17.8",
     "sphinx==9.2.0",
-    "sphinx-rtd-theme==3.1.0",
+    "sphinx-rtd-theme==3.1.1",
 ]
 
 # Kiosk browser testing (ADR-0003): a real browser driving the kiosk
